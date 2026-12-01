@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="RateMyLandlord.Maui.PropertyDetailPage"
+             Title="Property Details">
+
+    <ScrollView Padding="24">
+        <VerticalStackLayout Spacing="20" MaximumWidthRequest="900">
+
+            <Label x:Name="AddressLabel" FontSize="30" FontAttributes="Bold" />
+            <Label x:Name="LandlordLabel" FontSize="17" />
+
+            <!-- Rating Summary Card -->
+            <Border Padding="18" StrokeThickness="2" Stroke="#666">
+                <VerticalStackLayout Spacing="12">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+                        <ContentView x:Name="OverallBadgeHost" Grid.Column="0" />
+                        <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
+                            <Label x:Name="OverallScoreLabel" FontSize="22" FontAttributes="Bold" />
+                            <Label x:Name="TenancyMixLabel" FontSize="14" Opacity="0.75" />
+                        </VerticalStackLayout>
+                    </Grid>
+                    <VerticalStackLayout x:Name="BreakdownContainer" Spacing="8" />
+                    <Button Text="+ Write a Review for This Property"
+                            FontSize="15"
+                            Padding="18,10"
+                            HorizontalOptions="Start"
+                            Clicked="OnWriteReviewClicked" />
+                </VerticalStackLayout>
+            </Border>
+
+            <Label Text="Tenant Reviews (newest first)" FontSize="22" FontAttributes="Bold" />
+            <VerticalStackLayout x:Name="ReviewsContainer" Spacing="14" />
+
+            <Label x:Name="OtherPropertiesHeader" FontSize="22" FontAttributes="Bold" IsVisible="False" />
+            <VerticalStackLayout x:Name="OtherPropertiesContainer" Spacing="10" />
+
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:RateMyLandlord.Maui"
+             x:Class="RateMyLandlord.Maui.AddReviewPage"
+             Title="Add Property or Review">
+
+    <ScrollView Padding="24">
+        <VerticalStackLayout Spacing="22" MaximumWidthRequest="900">
+
+            <Label Text="Contribute a Rating" FontSize="30" FontAttributes="Bold" />
+
+            <!-- Leave a Review Card -->
+            <Border Padding="18" StrokeThickness="1.5" Stroke="#555">
+                <VerticalStackLayout Spacing="14">
+                    <Label Text="Leave a Tenant Review" FontSize="20" FontAttributes="Bold" />
+                    <Picker x:Name="PropertyPicker" FontSize="15" Title="Select a property" ItemDisplayBinding="{Binding DisplayTitle}" />
+
+                    <Label Text="Rate each category (tap the stars)" FontSize="15" Opacity="0.8" />
+                    <local:StarRatingView x:Name="MaintRating" Caption="Maintenance" />
+                    <local:StarRatingView x:Name="CommRating" Caption="Communication" />
+                    <local:StarRatingView x:Name="HabitRating" Caption="Habitability" />
+                    <local:StarRatingView x:Name="LeaseRating" Caption="Lease Fairness" />
+
+                    <Picker x:Name="TenancyPicker" FontSize="15" Title="Are you a current or former tenant?">
+                        <Picker.ItemsSource>
+                            <x:Array Type="{x:Type x:String}">
+                                <x:String>Current tenant</x:String>
+                                <x:String>Former tenant</x:String>
+                            </x:Array>
+                        </Picker.ItemsSource>
+                    </Picker>
+
+                    <Editor x:Name="ProsEntry" FontSize="15" AutoSize="TextChanges" MinimumHeightRequest="70"
+                            Placeholder="Pros (what went well)" />
+                    <Editor x:Name="ConsEntry" FontSize="15" AutoSize="TextChanges" MinimumHeightRequest="70"
+                            Placeholder="Cons / watch-outs for renters" />
+                    <Button Text="Submit Review" FontSize="15" Padding="18,10" Clicked="OnSubmitReviewClicked" HorizontalOptions="Start" />
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Add Property / Landlord Card -->
+            <Border Padding="18" StrokeThickness="1.5" Stroke="#555">
+                <VerticalStackLayout Spacing="12">
+                    <Label Text="Don't See Your Address? Add It" FontSize="20" FontAttributes="Bold" />
+                    <Entry x:Name="AddressEntry" FontSize="15" Placeholder="Property Address (e.g., 205 Oak Ave, Springfield, IL 62701)" />
+                    <Entry x:Name="LandlordEntry" FontSize="15" Placeholder="Landlord or Management Company" />
+                    <Button Text="Add Property" FontSize="15" Padding="18,10" Clicked="OnAddPropertyClicked" HorizontalOptions="Start" />
+                </VerticalStackLayout>
+            </Border>
+
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

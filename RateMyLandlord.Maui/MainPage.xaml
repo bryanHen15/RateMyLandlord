@@ -1,0 +1,63 @@
+﻿<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="RateMyLandlord.Maui.MainPage"
+             Title="Browse Properties">
+
+    <ScrollView Padding="24">
+        <VerticalStackLayout Spacing="20" MaximumWidthRequest="900">
+
+            <Label Text="Rate My Landlord"
+                   FontSize="32"
+                   FontAttributes="Bold" />
+
+            <Label Text="Search an address or landlord, then click any card to read full tenant reviews."
+                   FontSize="15"
+                   Opacity="0.8" />
+
+            <!-- Search Bar -->
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <Entry x:Name="SearchEntry"
+                       Grid.Column="0"
+                       FontSize="16"
+                       Placeholder="Search by property address or landlord..."
+                       ReturnType="Search"
+                       ClearButtonVisibility="WhileEditing"
+                       TextChanged="OnSearchTextChanged" />
+                <Button Grid.Column="1"
+                        Text="Clear"
+                        FontSize="15"
+                        Padding="18,10"
+                        Clicked="OnClearSearchClicked" />
+            </Grid>
+
+            <!-- Result count + sort -->
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <Label x:Name="ResultCountLabel"
+                       Grid.Column="0"
+                       FontSize="14"
+                       Opacity="0.8"
+                       VerticalOptions="Center" />
+                <Picker x:Name="SortPicker"
+                        Grid.Column="1"
+                        Title="Sort by"
+                        FontSize="14"
+                        WidthRequest="200"
+                        SelectedIndexChanged="OnSortChanged">
+                    <Picker.ItemsSource>
+                        <x:Array Type="{x:Type x:String}">
+                            <x:String>Highest rated</x:String>
+                            <x:String>Lowest rated</x:String>
+                            <x:String>Most reviewed</x:String>
+                            <x:String>Address (A–Z)</x:String>
+                        </x:Array>
+                    </Picker.ItemsSource>
+                </Picker>
+            </Grid>
+
+            <!-- Tappable Property Summary Cards -->
+            <VerticalStackLayout x:Name="ResultsContainer" Spacing="14" />
+
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>
