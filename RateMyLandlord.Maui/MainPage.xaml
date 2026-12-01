@@ -2,62 +2,67 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="RateMyLandlord.Maui.MainPage"
-             Title="Browse Properties">
+             Title="Browse Properties"
+             Shell.NavBarIsVisible="False">
 
-    <ScrollView Padding="24">
-        <VerticalStackLayout Spacing="20" MaximumWidthRequest="900">
+    <ScrollView>
+        <VerticalStackLayout Spacing="0">
 
-            <Label Text="Rate My Landlord"
-                   FontSize="32"
-                   FontAttributes="Bold" />
+            <!-- Gradient header with search -->
+            <Border Style="{StaticResource Hero}">
+                <VerticalStackLayout Spacing="14" MaximumWidthRequest="900">
+                    <Label Text="🏠  Rate My Landlord" Style="{StaticResource PageTitle}" TextColor="White" />
+                    <Label Text="Real reviews from real renters. Know your landlord before you sign."
+                           FontSize="15" TextColor="White" Opacity="0.88" />
 
-            <Label Text="Search an address or landlord, then click any card to read full tenant reviews."
-                   FontSize="15"
-                   Opacity="0.8" />
+                    <Border BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 14"
+                            Padding="16,4" Margin="0,8,0,0">
+                        <Border.Shadow>
+                            <Shadow Brush="Black" Opacity="0.15" Radius="18" Offset="0,6" />
+                        </Border.Shadow>
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                            <Label Grid.Column="0" Text="🔍" FontSize="18" VerticalOptions="Center" />
+                            <Entry x:Name="SearchEntry"
+                                   Grid.Column="1"
+                                   FontSize="16"
+                                   TextColor="#111827"
+                                   PlaceholderColor="#6B7280"
+                                   Placeholder="Search by address or landlord..."
+                                   ReturnType="Search"
+                                   TextChanged="OnSearchTextChanged" />
+                            <Button x:Name="ClearButton"
+                                    Grid.Column="2"
+                                    Text="✕"
+                                    FontSize="14"
+                                    Padding="0"
+                                    WidthRequest="36"
+                                    HeightRequest="36"
+                                    MinimumHeightRequest="36"
+                                    MinimumWidthRequest="36"
+                                    CornerRadius="18"
+                                    BackgroundColor="#F3F4F6"
+                                    TextColor="#6B7280"
+                                    IsVisible="False"
+                                    VerticalOptions="Center"
+                                    Clicked="OnClearSearchClicked" />
+                        </Grid>
+                    </Border>
 
-            <!-- Search Bar -->
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                <Entry x:Name="SearchEntry"
-                       Grid.Column="0"
-                       FontSize="16"
-                       Placeholder="Search by property address or landlord..."
-                       ReturnType="Search"
-                       ClearButtonVisibility="WhileEditing"
-                       TextChanged="OnSearchTextChanged" />
-                <Button Grid.Column="1"
-                        Text="Clear"
-                        FontSize="15"
-                        Padding="18,10"
-                        Clicked="OnClearSearchClicked" />
-            </Grid>
+                    <Label x:Name="StatsLabel" FontSize="13" TextColor="White" Opacity="0.85" />
+                </VerticalStackLayout>
+            </Border>
 
-            <!-- Result count + sort -->
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                <Label x:Name="ResultCountLabel"
-                       Grid.Column="0"
-                       FontSize="14"
-                       Opacity="0.8"
-                       VerticalOptions="Center" />
-                <Picker x:Name="SortPicker"
-                        Grid.Column="1"
-                        Title="Sort by"
-                        FontSize="14"
-                        WidthRequest="200"
-                        SelectedIndexChanged="OnSortChanged">
-                    <Picker.ItemsSource>
-                        <x:Array Type="{x:Type x:String}">
-                            <x:String>Highest rated</x:String>
-                            <x:String>Lowest rated</x:String>
-                            <x:String>Most reviewed</x:String>
-                            <x:String>Address (A–Z)</x:String>
-                        </x:Array>
-                    </Picker.ItemsSource>
-                </Picker>
-            </Grid>
+            <!-- Results -->
+            <VerticalStackLayout Padding="24,24,24,32" Spacing="16" MaximumWidthRequest="948">
 
-            <!-- Tappable Property Summary Cards -->
-            <VerticalStackLayout x:Name="ResultsContainer" Spacing="14" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" RowDefinitions="Auto">
+                    <Label x:Name="ResultCountLabel" Grid.Column="0" Style="{StaticResource SectionTitle}" VerticalOptions="Center" />
+                    <HorizontalStackLayout x:Name="SortChips" Grid.Column="1" Spacing="8" VerticalOptions="Center" />
+                </Grid>
 
+                <VerticalStackLayout x:Name="ResultsContainer" Spacing="12" />
+
+            </VerticalStackLayout>
         </VerticalStackLayout>
     </ScrollView>
 </ContentPage>

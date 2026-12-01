@@ -2,11 +2,19 @@
 
 public partial class AddReviewPage : ContentPage
 {
+    private const string CurrentTenant = "Current tenant";
+    private const string FormerTenant = "Former tenant";
+
+    /// <summary>Set by the search page's "Add this property" button to pre-fill the address field.</summary>
+    public static string? PendingAddress { get; set; }
+
     private LandlordProperty? _preselected;
+    private string? _tenancy;
 
     public AddReviewPage()
     {
         InitializeComponent();
+        UpdateTenancyButtons();
     }
 
     public AddReviewPage(LandlordProperty preselected) : this()
@@ -20,6 +28,13 @@ public partial class AddReviewPage : ContentPage
     {
         base.OnAppearing();
         RefreshPicker(_preselected);
+
+        if (!string.IsNullOrWhiteSpace(PendingAddress))
+        {
+            AddressEntry.Text = PendingAddress;
+            PendingAddress = null;
+            LandlordEntry.Focus();
+        }
     }
 
     private void RefreshPicker(LandlordProperty? target = null)
@@ -34,6 +49,18 @@ public partial class AddReviewPage : ContentPage
             PropertyPicker.SelectedIndex = 0;
     }
 
+    private void OnTenancyClicked(object? sender, EventArgs e)
+    {
+        _tenancy = sender == CurrentTenantButton ? CurrentTenant : FormerTenant;
+        UpdateTenancyButtons();
+    }
+
+    private void UpdateTenancyButtons()
+    {
+        CurrentTenantButton.Style = RatingUi.Style(_tenancy == CurrentTenant ? "ChipSelected" : "Chip");
+        FormerTenantButton.Style = RatingUi.Style(_tenancy == FormerTenant ? "ChipSelected" : "Chip");
+    }
+
     private async void OnAddPropertyClicked(object? sender, EventArgs e)
     {
         var address = AddressEntry.Text?.Trim();
@@ -41,7 +68,7 @@ public partial class AddReviewPage : ContentPage
 
         if (string.IsNullOrWhiteSpace(address) || string.IsNullOrWhiteSpace(landlord))
         {
-            await DisplayAlertAsync("Missing Info", "Enter both a property address and a landlord/manager name.", "OK");
+            await DisplayAlertAsync("Missing info", "Enter both a property address and a landlord/manager name.", "OK");
             return;
         }
 
@@ -49,7 +76,7 @@ public partial class AddReviewPage : ContentPage
         if (existing is not null)
         {
             RefreshPicker(existing);
-            await DisplayAlertAsync("Already Listed",
+            await DisplayAlertAsync("Already listed",
                 $"{existing.DisplayTitle} is already in the app, so we selected it above. You can review it right away.", "OK");
             return;
         }
@@ -60,27 +87,27 @@ public partial class AddReviewPage : ContentPage
         LandlordEntry.Text = string.Empty;
         RefreshPicker(added);
 
-        await DisplayAlertAsync("Property Added", $"{added.DisplayTitle} is now selected above. You can leave a review right away.", "OK");
+        await DisplayAlertAsync("Property added", $"{added.DisplayTitle} is now selected above. You can leave a review right away.", "OK");
     }
 
     private async void OnSubmitReviewClicked(object? sender, EventArgs e)
     {
         if (PropertyPicker.SelectedItem is not LandlordProperty selected)
         {
-            await DisplayAlertAsync("Select Property", "Pick a property from the dropdown first.", "OK");
+            await DisplayAlertAsync("Select a property", "Pick a property from the dropdown first.", "OK");
             return;
         }
 
-        var missing = AllRatings.Where(r => r.Value == 0).Select(r => r.Caption).ToList();
+        var missing = AllRatings.Where(r => r.Value == 0).Select(r => r.Caption.Split("  ").Last()).ToList();
         if (missing.Count > 0)
         {
-            await DisplayAlertAsync("Missing Ratings", $"Please rate: {string.Join(", ", missing)}.", "OK");
+            await DisplayAlertAsync("Missing ratings", $"Please rate: {string.Join(", ", missing)}.", "OK");
             return;
         }
 
-        if (TenancyPicker.SelectedItem is not string tenancy)
+        if (_tenancy is null)
         {
-            await DisplayAlertAsync("Tenancy Status", "Let renters know whether you currently live there or used to.", "OK");
+            await DisplayAlertAsync("Your tenancy", "Let renters know whether you live there now or used to.", "OK");
             return;
         }
 
@@ -93,15 +120,16 @@ public partial class AddReviewPage : ContentPage
                 LeaseRating.Value,
                 ProsEntry.Text?.Trim() ?? "",
                 ConsEntry.Text?.Trim() ?? "",
-                tenancy,
+                _tenancy,
                 DateTime.Now));
 
         foreach (var rating in AllRatings)
             rating.Value = 0;
-        TenancyPicker.SelectedIndex = -1;
+        _tenancy = null;
+        UpdateTenancyButtons();
         ProsEntry.Text = ConsEntry.Text = string.Empty;
 
-        await DisplayAlertAsync("Saved", "Your review has been added!", "OK");
+        await DisplayAlertAsync("Thanks! 🎉", "Your review has been posted.", "OK");
 
         if (_preselected is not null)
         {

@@ -2,39 +2,72 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="RateMyLandlord.Maui.PropertyDetailPage"
-             Title="Property Details">
+             Title="Property Details"
+             Shell.NavBarIsVisible="False">
 
-    <ScrollView Padding="24">
-        <VerticalStackLayout Spacing="20" MaximumWidthRequest="900">
+    <ScrollView>
+        <VerticalStackLayout Spacing="0">
 
-            <Label x:Name="AddressLabel" FontSize="30" FontAttributes="Bold" />
-            <Label x:Name="LandlordLabel" FontSize="17" />
+            <!-- Gradient header: address + score card -->
+            <Border Style="{StaticResource Hero}">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20" MaximumWidthRequest="900">
+                    <VerticalStackLayout Grid.Column="0" Spacing="8" VerticalOptions="Center">
+                        <Button Text="‹  Back"
+                                FontSize="14"
+                                Padding="12,4"
+                                MinimumHeightRequest="32"
+                                CornerRadius="16"
+                                HorizontalOptions="Start"
+                                BackgroundColor="#33FFFFFF"
+                                TextColor="White"
+                                Margin="0,0,0,8"
+                                Clicked="OnBackClicked" />
+                        <Label Text="PROPERTY" FontSize="12" FontFamily="OpenSansSemibold" TextColor="White" Opacity="0.75" CharacterSpacing="2" />
+                        <Label x:Name="AddressLabel" Style="{StaticResource PageTitle}" TextColor="White" />
+                        <Label x:Name="LandlordLabel" FontSize="15" TextColor="White" Opacity="0.9" />
+                    </VerticalStackLayout>
 
-            <!-- Rating Summary Card -->
-            <Border Padding="18" StrokeThickness="2" Stroke="#666">
-                <VerticalStackLayout Spacing="12">
-                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
-                        <ContentView x:Name="OverallBadgeHost" Grid.Column="0" />
-                        <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
-                            <Label x:Name="OverallScoreLabel" FontSize="22" FontAttributes="Bold" />
-                            <Label x:Name="TenancyMixLabel" FontSize="14" Opacity="0.75" />
+                    <Border Grid.Column="1" BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 18"
+                            Padding="22,16" WidthRequest="150" VerticalOptions="Center">
+                        <Border.Shadow>
+                            <Shadow Brush="Black" Opacity="0.18" Radius="18" Offset="0,6" />
+                        </Border.Shadow>
+                        <VerticalStackLayout Spacing="2" HorizontalOptions="Center">
+                            <Label x:Name="ScoreLabel" FontSize="40" FontFamily="OpenSansSemibold" HorizontalOptions="Center" />
+                            <Label x:Name="VerdictLabel" FontSize="14" FontFamily="OpenSansSemibold" HorizontalOptions="Center" />
+                            <Label x:Name="ReviewCountLabel" FontSize="12" TextColor="#6B7280" HorizontalOptions="Center" />
                         </VerticalStackLayout>
-                    </Grid>
-                    <VerticalStackLayout x:Name="BreakdownContainer" Spacing="8" />
-                    <Button Text="+ Write a Review for This Property"
-                            FontSize="15"
-                            Padding="18,10"
-                            HorizontalOptions="Start"
-                            Clicked="OnWriteReviewClicked" />
-                </VerticalStackLayout>
+                    </Border>
+                </Grid>
             </Border>
 
-            <Label Text="Tenant Reviews (newest first)" FontSize="22" FontAttributes="Bold" />
-            <VerticalStackLayout x:Name="ReviewsContainer" Spacing="14" />
+            <VerticalStackLayout Padding="24,24,24,32" Spacing="20" MaximumWidthRequest="948">
 
-            <Label x:Name="OtherPropertiesHeader" FontSize="22" FontAttributes="Bold" IsVisible="False" />
-            <VerticalStackLayout x:Name="OtherPropertiesContainer" Spacing="10" />
+                <!-- Breakdown -->
+                <Border Style="{StaticResource Card}">
+                    <VerticalStackLayout Spacing="14">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                            <VerticalStackLayout Grid.Column="0" Spacing="2">
+                                <Label Text="Rating breakdown" Style="{StaticResource SectionTitle}" />
+                                <Label x:Name="TenancyMixLabel" Style="{StaticResource Muted}" />
+                            </VerticalStackLayout>
+                            <Button Grid.Column="1"
+                                    Text="✍  Write a review"
+                                    Style="{StaticResource PrimaryButton}"
+                                    VerticalOptions="Center"
+                                    Clicked="OnWriteReviewClicked" />
+                        </Grid>
+                        <VerticalStackLayout x:Name="BreakdownContainer" Spacing="12" />
+                    </VerticalStackLayout>
+                </Border>
 
+                <Label x:Name="ReviewsHeader" Style="{StaticResource SectionTitle}" Margin="4,8,0,0" />
+                <VerticalStackLayout x:Name="ReviewsContainer" Spacing="14" />
+
+                <Label x:Name="OtherPropertiesHeader" Style="{StaticResource SectionTitle}" Margin="4,8,0,0" IsVisible="False" />
+                <VerticalStackLayout x:Name="OtherPropertiesContainer" Spacing="10" />
+
+            </VerticalStackLayout>
         </VerticalStackLayout>
     </ScrollView>
 </ContentPage>

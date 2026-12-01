@@ -2,10 +2,14 @@
 
 public partial class MainPage : ContentPage
 {
+    private static readonly string[] SortOptions = ["Top rated", "Lowest rated", "Most reviewed", "A–Z"];
+    private readonly List<Button> _sortButtons = [];
+    private int _sortIndex;
+
     public MainPage()
     {
         InitializeComponent();
-        SortPicker.SelectedIndex = 0;
+        BuildSortChips();
     }
 
     protected override void OnAppearing()
@@ -14,13 +18,27 @@ public partial class MainPage : ContentPage
         RenderProperties();
     }
 
-    private void OnSearchTextChanged(object? sender, TextChangedEventArgs e) => RenderProperties();
+    private void BuildSortChips()
+    {
+        for (int i = 0; i < SortOptions.Length; i++)
+        {
+            var index = i;
+            var chip = new Button { Text = SortOptions[i] };
+            chip.Clicked += (_, _) =>
+            {
+                _sortIndex = index;
+                RenderProperties();
+            };
+            _sortButtons.Add(chip);
+            SortChips.Add(chip);
+        }
+    }
 
-    private void OnSortChanged(object? sender, EventArgs e) => RenderProperties();
+    private void OnSearchTextChanged(object? sender, TextChangedEventArgs e) => RenderProperties();
 
     private void OnClearSearchClicked(object? sender, EventArgs e) => SearchEntry.Text = string.Empty;
 
-    private IEnumerable<LandlordProperty> ApplySort(IEnumerable<LandlordProperty> items) => SortPicker.SelectedIndex switch
+    private IEnumerable<LandlordProperty> ApplySort(IEnumerable<LandlordProperty> items) => _sortIndex switch
     {
         // Unreviewed properties always sink to the bottom when sorting by rating.
         1 => items.OrderBy(p => p.Reviews.Count == 0).ThenBy(p => p.GetSummary().OverallAverage),
@@ -31,55 +49,71 @@ public partial class MainPage : ContentPage
 
     private void RenderProperties()
     {
-        if (ResultsContainer is null || SortPicker is null)
-            return;
+        for (int i = 0; i < _sortButtons.Count; i++)
+            _sortButtons[i].Style = RatingUi.Style(i == _sortIndex ? "ChipSelected" : "Chip");
+
+        var query = SearchEntry.Text?.Trim() ?? "";
+        ClearButton.IsVisible = query.Length > 0;
+
+        var all = PropertyStore.Properties;
+        StatsLabel.Text = $"{all.Count} propert{(all.Count == 1 ? "y" : "ies")}  •  " +
+                          $"{RatingUi.Plural(all.Sum(p => p.Reviews.Count), "review")} from renters";
+
+        var matches = ApplySort(PropertyStore.Search(query)).ToList();
+        ResultCountLabel.Text = query.Length == 0
+            ? "All properties"
+            : $"{matches.Count} result{(matches.Count == 1 ? "" : "s")} for “{query}”";
 
         ResultsContainer.Children.Clear();
-        var matches = ApplySort(PropertyStore.Search(SearchEntry.Text)).ToList();
-
-        ResultCountLabel.Text = matches.Count == 1 ? "1 property" : $"{matches.Count} properties";
 
         if (matches.Count == 0)
         {
-            ResultsContainer.Children.Add(new Border
-            {
-                Padding = 18,
-                StrokeThickness = 1,
-                Stroke = Colors.Gray,
-                Content = new Label
+            ResultsContainer.Add(RatingUi.EmptyState(
+                "🔎",
+                "No matching properties",
+                "Nobody has reviewed this address yet. Add it and be the first!",
+                "+ Add this property",
+                async () =>
                 {
-                    Text = "No matching properties found. Switch to the 'Add / Review' tab to add this address.",
-                    FontSize = 16
-                }
-            });
+                    AddReviewPage.PendingAddress = query;
+                    await Shell.Current.GoToAsync("//AddReviewPage");
+                }));
             return;
         }
 
         foreach (var prop in matches)
-            ResultsContainer.Children.Add(BuildCard(prop));
+            ResultsContainer.Add(BuildCard(prop));
     }
 
     private View BuildCard(LandlordProperty prop)
     {
         var summary = prop.GetSummary();
-        var scoreText = summary.ReviewCount == 0
-            ? "No reviews yet"
-            : $"{RatingUi.Stars(summary.OverallAverage)}  {summary.ReviewCount} review{(summary.ReviewCount == 1 ? "" : "s")}";
 
-        var infoStack = new VerticalStackLayout { Spacing = 6 };
-        infoStack.Add(new Label { Text = prop.PropertyAddress, FontSize = 21, FontAttributes = FontAttributes.Bold });
-        infoStack.Add(new Label { Text = $"Managed by: {prop.LandlordOrManager}", FontSize = 15 });
-        infoStack.Add(new Label { Text = scoreText, FontSize = 16, TextColor = RatingUi.ColorFor(summary.OverallAverage) });
+        var info = new VerticalStackLayout { Spacing = 4, VerticalOptions = LayoutOptions.Center };
+        info.Add(new Label { Text = prop.PropertyAddress, FontSize = 17, FontFamily = "OpenSansSemibold", LineBreakMode = LineBreakMode.TailTruncation });
+        info.Add(RatingUi.Muted($"🏢  {prop.LandlordOrManager}"));
 
-        var openButton = new Button
+        var ratingRow = new HorizontalStackLayout { Spacing = 8 };
+        if (summary.ReviewCount == 0)
         {
-            Text = "View Reviews >",
-            VerticalOptions = LayoutOptions.Center,
-            Padding = new Thickness(16, 10)
-        };
-        openButton.Clicked += async (_, _) => await Navigation.PushAsync(new PropertyDetailPage(prop));
+            ratingRow.Add(RatingUi.Muted("No reviews yet. Be the first!", 13));
+        }
+        else
+        {
+            ratingRow.Add(RatingUi.StarsLabel(summary.OverallAverage, 15));
+            ratingRow.Add(new Label
+            {
+                Text = RatingUi.Verdict(summary.OverallAverage),
+                FontSize = 13,
+                FontFamily = "OpenSansSemibold",
+                TextColor = RatingUi.ColorFor(summary.OverallAverage),
+                VerticalOptions = LayoutOptions.Center
+            });
+            ratingRow.Add(RatingUi.Muted($"•  {RatingUi.Plural(summary.ReviewCount, "review")}", 13));
+        }
+        info.Add(ratingRow);
 
-        var cardGrid = new Grid
+        var grid = new Grid
         {
             ColumnDefinitions =
             [
@@ -87,23 +121,25 @@ public partial class MainPage : ContentPage
                 new ColumnDefinition(GridLength.Star),
                 new ColumnDefinition(GridLength.Auto)
             ],
-            ColumnSpacing = 16
+            ColumnSpacing = 18
         };
-        cardGrid.Add(RatingUi.Badge(summary.OverallAverage, 22), 0);
-        cardGrid.Add(infoStack, 1);
-        cardGrid.Add(openButton, 2);
+        grid.Add(RatingUi.Badge(summary.OverallAverage, 58), 0);
+        grid.Add(info, 1);
+        grid.Add(new Label { Text = "›", FontSize = 30, VerticalOptions = LayoutOptions.Center }
+            .Themed(Label.TextColorProperty, "MutedLight", "MutedDark"), 2);
 
-        var border = new Border
-        {
-            Padding = 18,
-            StrokeThickness = 1.5,
-            Stroke = Colors.Gray,
-            Content = cardGrid
-        };
+        var card = RatingUi.Card(grid, new Thickness(18, 16));
 
         var tap = new TapGestureRecognizer();
         tap.Tapped += async (_, _) => await Navigation.PushAsync(new PropertyDetailPage(prop));
-        border.GestureRecognizers.Add(tap);
-        return border;
+        card.GestureRecognizers.Add(tap);
+
+        // Highlight on hover (desktop) so the card feels clickable.
+        var hover = new PointerGestureRecognizer();
+        hover.PointerEntered += (_, _) => card.ThemedBrush(Border.StrokeProperty, "Primary", "PrimaryDark");
+        hover.PointerExited += (_, _) => card.ThemedBrush(Border.StrokeProperty, "BorderLight", "BorderDark");
+        card.GestureRecognizers.Add(hover);
+
+        return card;
     }
 }

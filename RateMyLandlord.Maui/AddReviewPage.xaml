@@ -3,52 +3,96 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:local="clr-namespace:RateMyLandlord.Maui"
              x:Class="RateMyLandlord.Maui.AddReviewPage"
-             Title="Add Property or Review">
+             Title="Add Property or Review"
+             Shell.NavBarIsVisible="False">
 
-    <ScrollView Padding="24">
-        <VerticalStackLayout Spacing="22" MaximumWidthRequest="900">
+    <ScrollView>
+        <VerticalStackLayout Spacing="0">
 
-            <Label Text="Contribute a Rating" FontSize="30" FontAttributes="Bold" />
-
-            <!-- Leave a Review Card -->
-            <Border Padding="18" StrokeThickness="1.5" Stroke="#555">
-                <VerticalStackLayout Spacing="14">
-                    <Label Text="Leave a Tenant Review" FontSize="20" FontAttributes="Bold" />
-                    <Picker x:Name="PropertyPicker" FontSize="15" Title="Select a property" ItemDisplayBinding="{Binding DisplayTitle}" />
-
-                    <Label Text="Rate each category (tap the stars)" FontSize="15" Opacity="0.8" />
-                    <local:StarRatingView x:Name="MaintRating" Caption="Maintenance" />
-                    <local:StarRatingView x:Name="CommRating" Caption="Communication" />
-                    <local:StarRatingView x:Name="HabitRating" Caption="Habitability" />
-                    <local:StarRatingView x:Name="LeaseRating" Caption="Lease Fairness" />
-
-                    <Picker x:Name="TenancyPicker" FontSize="15" Title="Are you a current or former tenant?">
-                        <Picker.ItemsSource>
-                            <x:Array Type="{x:Type x:String}">
-                                <x:String>Current tenant</x:String>
-                                <x:String>Former tenant</x:String>
-                            </x:Array>
-                        </Picker.ItemsSource>
-                    </Picker>
-
-                    <Editor x:Name="ProsEntry" FontSize="15" AutoSize="TextChanges" MinimumHeightRequest="70"
-                            Placeholder="Pros (what went well)" />
-                    <Editor x:Name="ConsEntry" FontSize="15" AutoSize="TextChanges" MinimumHeightRequest="70"
-                            Placeholder="Cons / watch-outs for renters" />
-                    <Button Text="Submit Review" FontSize="15" Padding="18,10" Clicked="OnSubmitReviewClicked" HorizontalOptions="Start" />
+            <Border Style="{StaticResource Hero}">
+                <VerticalStackLayout Spacing="8" MaximumWidthRequest="900">
+                    <Label Text="✍  Share your experience" Style="{StaticResource PageTitle}" TextColor="White" />
+                    <Label Text="Your honest review helps other renters avoid bad landlords and find great ones."
+                           FontSize="15" TextColor="White" Opacity="0.88" />
                 </VerticalStackLayout>
             </Border>
 
-            <!-- Add Property / Landlord Card -->
-            <Border Padding="18" StrokeThickness="1.5" Stroke="#555">
-                <VerticalStackLayout Spacing="12">
-                    <Label Text="Don't See Your Address? Add It" FontSize="20" FontAttributes="Bold" />
-                    <Entry x:Name="AddressEntry" FontSize="15" Placeholder="Property Address (e.g., 205 Oak Ave, Springfield, IL 62701)" />
-                    <Entry x:Name="LandlordEntry" FontSize="15" Placeholder="Landlord or Management Company" />
-                    <Button Text="Add Property" FontSize="15" Padding="18,10" Clicked="OnAddPropertyClicked" HorizontalOptions="Start" />
-                </VerticalStackLayout>
-            </Border>
+            <VerticalStackLayout Padding="24,24,24,32" Spacing="20" MaximumWidthRequest="948">
 
+                <!-- Review form -->
+                <Border Style="{StaticResource Card}">
+                    <VerticalStackLayout Spacing="22">
+                        <Label Text="Leave a tenant review" Style="{StaticResource SectionTitle}" />
+
+                        <!-- Step 1 -->
+                        <VerticalStackLayout Spacing="8">
+                            <Label Text="1  ·  WHICH PROPERTY?" Style="{StaticResource FieldLabel}" CharacterSpacing="1" />
+                            <Border Style="{StaticResource InputFrame}">
+                                <Picker x:Name="PropertyPicker" FontSize="15" Title="Select a property"
+                                        ItemDisplayBinding="{Binding DisplayTitle}" />
+                            </Border>
+                        </VerticalStackLayout>
+
+                        <!-- Step 2 -->
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="2  ·  RATE YOUR LANDLORD" Style="{StaticResource FieldLabel}" CharacterSpacing="1" />
+                            <local:StarRatingView x:Name="MaintRating" Caption="🔧  Maintenance" Hint="How quickly were repairs handled?" />
+                            <BoxView HeightRequest="1" Opacity="0.08" />
+                            <local:StarRatingView x:Name="CommRating" Caption="💬  Communication" Hint="Responsive, respectful, reachable?" />
+                            <BoxView HeightRequest="1" Opacity="0.08" />
+                            <local:StarRatingView x:Name="HabitRating" Caption="🏠  Habitability" Hint="Clean, safe, pest-free, working utilities?" />
+                            <BoxView HeightRequest="1" Opacity="0.08" />
+                            <local:StarRatingView x:Name="LeaseRating" Caption="📄  Lease fairness" Hint="Fair fees, deposit returned, no surprises?" />
+                        </VerticalStackLayout>
+
+                        <!-- Step 3 -->
+                        <VerticalStackLayout Spacing="8">
+                            <Label Text="3  ·  YOUR TENANCY" Style="{StaticResource FieldLabel}" CharacterSpacing="1" />
+                            <HorizontalStackLayout Spacing="10">
+                                <Button x:Name="CurrentTenantButton" Text="🔑  I live here now" Clicked="OnTenancyClicked" />
+                                <Button x:Name="FormerTenantButton" Text="📦  I used to live here" Clicked="OnTenancyClicked" />
+                            </HorizontalStackLayout>
+                        </VerticalStackLayout>
+
+                        <!-- Step 4 -->
+                        <VerticalStackLayout Spacing="8">
+                            <Label Text="4  ·  TELL RENTERS MORE (OPTIONAL)" Style="{StaticResource FieldLabel}" CharacterSpacing="1" />
+                            <Border Style="{StaticResource InputFrame}" Padding="12,6">
+                                <Editor x:Name="ProsEntry" FontSize="15" AutoSize="TextChanges" MinimumHeightRequest="80"
+                                        Placeholder="👍  What was good? (location, quick repairs, friendly staff...)" />
+                            </Border>
+                            <Border Style="{StaticResource InputFrame}" Padding="12,6">
+                                <Editor x:Name="ConsEntry" FontSize="15" AutoSize="TextChanges" MinimumHeightRequest="80"
+                                        Placeholder="⚠️  What should renters watch out for?" />
+                            </Border>
+                        </VerticalStackLayout>
+
+                        <Button Text="Submit review" Style="{StaticResource PrimaryButton}" Clicked="OnSubmitReviewClicked" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Add property -->
+                <Border Style="{StaticResource Card}">
+                    <VerticalStackLayout Spacing="14">
+                        <VerticalStackLayout Spacing="2">
+                            <Label Text="Don't see your address?" Style="{StaticResource SectionTitle}" />
+                            <Label Text="Add it here, then review it above." Style="{StaticResource Muted}" />
+                        </VerticalStackLayout>
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="12" RowDefinitions="Auto,Auto" RowSpacing="6">
+                            <Label Grid.Column="0" Text="ADDRESS" Style="{StaticResource FieldLabel}" CharacterSpacing="1" />
+                            <Label Grid.Column="1" Text="LANDLORD / MANAGEMENT" Style="{StaticResource FieldLabel}" CharacterSpacing="1" />
+                            <Border Grid.Row="1" Grid.Column="0" Style="{StaticResource InputFrame}">
+                                <Entry x:Name="AddressEntry" FontSize="15" Placeholder="205 Oak Ave, Springfield, IL" />
+                            </Border>
+                            <Border Grid.Row="1" Grid.Column="1" Style="{StaticResource InputFrame}">
+                                <Entry x:Name="LandlordEntry" FontSize="15" Placeholder="e.g. Oakwood Property Group" />
+                            </Border>
+                        </Grid>
+                        <Button Text="+  Add property" Style="{StaticResource SecondaryButton}" HorizontalOptions="Start" Clicked="OnAddPropertyClicked" />
+                    </VerticalStackLayout>
+                </Border>
+
+            </VerticalStackLayout>
         </VerticalStackLayout>
     </ScrollView>
 </ContentPage>

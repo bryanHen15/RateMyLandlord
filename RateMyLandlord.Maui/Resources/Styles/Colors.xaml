@@ -1,22 +1,51 @@
 ﻿<?xml version="1.0" encoding="UTF-8" ?>
-<ResourceDictionary 
+<ResourceDictionary
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
 
     <!-- Note: For Android please see also Platforms\Android\Resources\values\colors.xml -->
 
-    <Color x:Key="Primary">#512BD4</Color>
-    <Color x:Key="PrimaryDark">#ac99ea</Color>
-    <Color x:Key="PrimaryDarkText">#242424</Color>
-    <Color x:Key="Secondary">#DFD8F7</Color>
-    <Color x:Key="SecondaryDarkText">#9880e5</Color>
-    <Color x:Key="Tertiary">#2B0B98</Color>
+    <!-- Brand -->
+    <Color x:Key="Primary">#4F46E5</Color>          <!-- indigo 600 -->
+    <Color x:Key="PrimaryDark">#818CF8</Color>      <!-- indigo 400, used as primary in dark mode -->
+    <Color x:Key="PrimaryDarkText">#0F1115</Color>
+    <Color x:Key="PrimaryDeep">#3730A3</Color>      <!-- gradient end -->
+    <Color x:Key="PrimaryTint">#EEF2FF</Color>      <!-- light chip / selected background -->
+    <Color x:Key="PrimaryTintDark">#272B4A</Color>
+    <Color x:Key="Secondary">#E0E7FF</Color>
+    <Color x:Key="SecondaryDarkText">#A5B4FC</Color>
+    <Color x:Key="Tertiary">#3730A3</Color>
+    <Color x:Key="Accent">#F59E0B</Color>           <!-- star amber -->
 
+    <!-- Surfaces & text -->
+    <Color x:Key="PageLight">#F5F6FA</Color>
+    <Color x:Key="PageDark">#0F1115</Color>
+    <Color x:Key="SurfaceLight">#FFFFFF</Color>
+    <Color x:Key="SurfaceDark">#1A1D24</Color>
+    <Color x:Key="InputLight">#F3F4F6</Color>
+    <Color x:Key="InputDark">#242833</Color>
+    <Color x:Key="BorderLight">#E5E7EB</Color>
+    <Color x:Key="BorderDark">#2A2F3A</Color>
+    <Color x:Key="TextLight">#111827</Color>
+    <Color x:Key="TextDark">#F3F4F6</Color>
+    <Color x:Key="MutedLight">#6B7280</Color>
+    <Color x:Key="MutedDark">#9CA3AF</Color>
+
+    <!-- Rating scale -->
+    <Color x:Key="RatingGood">#16A34A</Color>
+    <Color x:Key="RatingOkay">#D97706</Color>
+    <Color x:Key="RatingPoor">#DC2626</Color>
+    <Color x:Key="GoodTintLight">#ECFDF3</Color>
+    <Color x:Key="GoodTintDark">#132A1D</Color>
+    <Color x:Key="PoorTintLight">#FEF2F2</Color>
+    <Color x:Key="PoorTintDark">#2E1616</Color>
+
+    <!-- Template colors still referenced by Styles.xaml -->
     <Color x:Key="White">White</Color>
     <Color x:Key="Black">Black</Color>
-    <Color x:Key="Magenta">#D600AA</Color>
-    <Color x:Key="MidnightBlue">#190649</Color>
-    <Color x:Key="OffBlack">#1f1f1f</Color>
+    <Color x:Key="Magenta">#4F46E5</Color>
+    <Color x:Key="MidnightBlue">#1E1B4B</Color>
+    <Color x:Key="OffBlack">#0F1115</Color>
 
     <Color x:Key="Gray100">#E1E1E1</Color>
     <Color x:Key="Gray200">#C8C8C8</Color>
@@ -41,4 +70,10 @@
     <SolidColorBrush x:Key="Gray600Brush" Color="{StaticResource Gray600}"/>
     <SolidColorBrush x:Key="Gray900Brush" Color="{StaticResource Gray900}"/>
     <SolidColorBrush x:Key="Gray950Brush" Color="{StaticResource Gray950}"/>
+
+    <!-- Header gradient -->
+    <LinearGradientBrush x:Key="HeroBrush" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#4F46E5" Offset="0.0" />
+        <GradientStop Color="#7C3AED" Offset="1.0" />
+    </LinearGradientBrush>
 </ResourceDictionary>
