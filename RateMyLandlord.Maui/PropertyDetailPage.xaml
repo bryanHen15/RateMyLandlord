@@ -28,7 +28,7 @@
                     </VerticalStackLayout>
 
                     <Border Grid.Column="1" BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 18"
-                            Padding="22,16" WidthRequest="150" VerticalOptions="Center">
+                            Padding="22,16" WidthRequest="180" VerticalOptions="Center">
                         <Border.Shadow>
                             <Shadow Brush="Black" Opacity="0.18" Radius="18" Offset="0,6" />
                         </Border.Shadow>
@@ -61,7 +61,11 @@
                     </VerticalStackLayout>
                 </Border>
 
-                <Label x:Name="ReviewsHeader" Style="{StaticResource SectionTitle}" Margin="4,8,0,0" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="4,8,0,0">
+                    <Label x:Name="ReviewsHeader" Grid.Column="0" Style="{StaticResource SectionTitle}" VerticalOptions="Center" />
+                    <Button x:Name="VerifiedOnlyButton" Grid.Column="1" Text="✓  Verified only"
+                            IsVisible="False" Clicked="OnVerifiedOnlyClicked" />
+                </Grid>
                 <VerticalStackLayout x:Name="ReviewsContainer" Spacing="14" />
 
                 <Label x:Name="OtherPropertiesHeader" Style="{StaticResource SectionTitle}" Margin="4,8,0,0" IsVisible="False" />

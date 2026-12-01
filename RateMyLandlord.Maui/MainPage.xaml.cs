@@ -110,6 +110,15 @@ public partial class MainPage : ContentPage
                 VerticalOptions = LayoutOptions.Center
             });
             ratingRow.Add(RatingUi.Muted($"•  {RatingUi.Plural(summary.ReviewCount, "review")}", 13));
+            if (summary.VerifiedCount > 0)
+                ratingRow.Add(new Label
+                {
+                    Text = $"✓ {summary.VerifiedCount} verified",
+                    FontSize = 13,
+                    FontFamily = "OpenSansSemibold",
+                    TextColor = RatingUi.Good,
+                    VerticalOptions = LayoutOptions.Center
+                });
         }
         info.Add(ratingRow);
 

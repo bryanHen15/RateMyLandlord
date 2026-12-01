@@ -5,6 +5,7 @@ namespace RateMyLandlord.Maui;
 public partial class PropertyDetailPage : ContentPage
 {
     private readonly LandlordProperty _property;
+    private bool _verifiedOnly;
 
     public PropertyDetailPage(LandlordProperty property)
     {
@@ -16,6 +17,12 @@ public partial class PropertyDetailPage : ContentPage
     {
         base.OnAppearing();
         RenderDetails();
+    }
+
+    private void OnVerifiedOnlyClicked(object? sender, EventArgs e)
+    {
+        _verifiedOnly = !_verifiedOnly;
+        RenderReviews();
     }
 
     private async void OnBackClicked(object? sender, EventArgs e) => await Navigation.PopAsync();
@@ -61,6 +68,9 @@ public partial class PropertyDetailPage : ContentPage
             : $"Based on {string.Join(" and ", parts)} tenant{(current + former == 1 ? "" : "s")}" +
               (current + former < summary.ReviewCount ? $" (+{summary.ReviewCount - current - former} more)" : "");
 
+        if (summary.VerifiedCount > 0)
+            TenancyMixLabel.Text += $"\n✓ {summary.VerifiedCount} of {summary.ReviewCount} from verified tenants, which count double";
+
         BreakdownContainer.Add(RatingUi.CategoryBar("🔧  Maintenance", summary.MaintenanceAvg));
         BreakdownContainer.Add(RatingUi.CategoryBar("💬  Communication", summary.CommunicationAvg));
         BreakdownContainer.Add(RatingUi.CategoryBar("🏠  Habitability", summary.HabitabilityAvg));
@@ -71,6 +81,12 @@ public partial class PropertyDetailPage : ContentPage
     {
         ReviewsContainer.Children.Clear();
         ReviewsHeader.Text = _property.Reviews.Count == 0 ? "Tenant reviews" : $"Tenant reviews ({_property.Reviews.Count})";
+
+        var verifiedCount = _property.Reviews.Count(r => r.IsVerified);
+        if (verifiedCount == 0)
+            _verifiedOnly = false;
+        VerifiedOnlyButton.IsVisible = verifiedCount > 0;
+        VerifiedOnlyButton.Style = RatingUi.Style(_verifiedOnly ? "ChipSelected" : "Chip");
 
         if (_property.Reviews.Count == 0)
         {
@@ -85,14 +101,16 @@ public partial class PropertyDetailPage : ContentPage
         // Reviews saved before dates were tracked have no date; keep them at the end in original order.
         var ordered = _property.Reviews
             .Select((review, index) => (review, index))
-            .OrderByDescending(x => x.review.SubmittedOn ?? DateTime.MinValue)
+            .Where(x => !_verifiedOnly || x.review.IsVerified)
+            .OrderByDescending(x => x.review.IsVerified) // verified tenants first, then newest
+            .ThenByDescending(x => x.review.SubmittedOn ?? DateTime.MinValue)
             .ThenByDescending(x => x.index);
 
         foreach (var (review, _) in ordered)
             ReviewsContainer.Add(BuildReviewCard(review));
     }
 
-    private static View BuildReviewCard(TenantReview r)
+    private View BuildReviewCard(TenantReview r)
     {
         var stack = new VerticalStackLayout { Spacing = 12 };
 
@@ -111,11 +129,17 @@ public partial class PropertyDetailPage : ContentPage
         }.Themed(VisualElement.BackgroundColorProperty, "PrimaryTint", "PrimaryTintDark");
 
         var who = new VerticalStackLayout { Spacing = 4, VerticalOptions = LayoutOptions.Center };
-        who.Add(isCurrent
-            ? RatingUi.Pill("Current tenant", RatingUi.Good, "GoodTintLight", "GoodTintDark")
+        var pills = new HorizontalStackLayout { Spacing = 6 };
+        pills.Add(isCurrent
+            ? RatingUi.Pill("Current tenant", RatingUi.Res("Primary"), "PrimaryTint", "PrimaryTintDark")
             : isFormer
                 ? RatingUi.Pill("Former tenant", RatingUi.Res("Primary"), "PrimaryTint", "PrimaryTintDark")
                 : RatingUi.Pill("Tenant", RatingUi.Res("MutedLight"), "InputLight", "InputDark"));
+        if (r.Verification == VerificationStatus.Verified)
+            pills.Add(RatingUi.Pill("✓ Verified tenant", RatingUi.Good, "GoodTintLight", "GoodTintDark"));
+        else if (r.Verification == VerificationStatus.Pending)
+            pills.Add(RatingUi.Pill("⏳ Verification pending", RatingUi.Okay, "OkayTintLight", "OkayTintDark"));
+        who.Add(pills);
 
         var starsRow = new HorizontalStackLayout { Spacing = 8 };
         starsRow.Add(RatingUi.StarsLabel(r.OverallScore, 14));
@@ -161,8 +185,38 @@ public partial class PropertyDetailPage : ContentPage
         if (!string.IsNullOrWhiteSpace(r.Cons))
             stack.Add(Callout("⚠️  Watch out for", r.Cons, RatingUi.Poor, "PoorTintLight", "PoorTintDark"));
 
+#if DEBUG
+        // Until the backend exists there is no moderator, so debug builds let you play one.
+        if (r.Verification == VerificationStatus.Pending)
+            stack.Add(BuildDemoModeratorRow(r));
+#endif
+
         return RatingUi.Card(stack);
     }
+
+#if DEBUG
+    private View BuildDemoModeratorRow(TenantReview review)
+    {
+        var approve = new Button { Text = "✓ Approve", Style = RatingUi.Style("Chip") };
+        var reject = new Button { Text = "✕ Reject", Style = RatingUi.Style("Chip") };
+        approve.Clicked += (_, _) => SetVerification(review, VerificationStatus.Verified);
+        reject.Clicked += (_, _) => SetVerification(review, VerificationStatus.Rejected);
+
+        var row = new HorizontalStackLayout { Spacing = 8 };
+        row.Add(RatingUi.Muted($"🛠  Demo moderator ({review.ProofType ?? "document"}):", 12));
+        row.Add(approve);
+        row.Add(reject);
+        foreach (var child in row.Children.OfType<View>())
+            child.VerticalOptions = LayoutOptions.Center;
+        return row;
+    }
+
+    private void SetVerification(TenantReview review, VerificationStatus status)
+    {
+        PropertyStore.ReplaceReview(_property, review, review with { Verification = status });
+        RenderDetails();
+    }
+#endif
 
     private static View Callout(string title, string body, Color accent, string bgLight, string bgDark)
     {

@@ -67,6 +67,48 @@
                             </Border>
                         </VerticalStackLayout>
 
+                        <!-- Step 5: proof of residence -->
+                        <VerticalStackLayout Spacing="8">
+                            <Label Text="5  ·  GET VERIFIED (OPTIONAL)" Style="{StaticResource FieldLabel}" CharacterSpacing="1" />
+                            <Border StrokeThickness="0" StrokeShape="RoundRectangle 14" Padding="18,16"
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource PrimaryTint}, Dark={StaticResource PrimaryTintDark}}">
+                                <VerticalStackLayout Spacing="12">
+                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                                        <Border Grid.Column="0" WidthRequest="40" HeightRequest="40" StrokeThickness="0"
+                                                StrokeShape="Ellipse" BackgroundColor="{StaticResource RatingGood}" VerticalOptions="Start">
+                                            <Label Text="✓" TextColor="White" FontSize="20" FontFamily="OpenSansSemibold"
+                                                   HorizontalOptions="Center" VerticalOptions="Center" />
+                                        </Border>
+                                        <VerticalStackLayout Grid.Column="1" Spacing="2">
+                                            <Label Text="Earn a “Verified tenant” badge" FontSize="16" FontFamily="OpenSansSemibold" />
+                                            <Label x:Name="VerifyExplainer" Style="{StaticResource Muted}"
+                                                   Text="Upload proof you live or lived here. Verified reviews get a badge and count double in the property's score." />
+                                        </VerticalStackLayout>
+                                    </Grid>
+
+                                    <Label Text="What are you uploading?" FontSize="13" FontFamily="OpenSansSemibold" />
+                                    <FlexLayout x:Name="ProofTypeChips" Wrap="Wrap" />
+                                    <Label x:Name="ProofHintLabel" Style="{StaticResource Muted}" FontSize="12" IsVisible="False" />
+
+                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                                        <Button Grid.Column="0" x:Name="ChooseFileButton" Text="📎  Choose file"
+                                                Style="{StaticResource SecondaryButton}"
+                                                BackgroundColor="{AppThemeBinding Light=White, Dark={StaticResource SurfaceDark}}"
+                                                Clicked="OnChooseFileClicked" />
+                                        <Label Grid.Column="1" x:Name="SelectedFileLabel" Style="{StaticResource Muted}"
+                                               Text="PDF or photo, up to 10 MB" VerticalOptions="Center"
+                                               LineBreakMode="MiddleTruncation" />
+                                        <Button Grid.Column="2" x:Name="RemoveFileButton" Text="✕" IsVisible="False"
+                                                Style="{StaticResource Chip}" Padding="0" WidthRequest="36" HeightRequest="36"
+                                                VerticalOptions="Center" Clicked="OnRemoveFileClicked" />
+                                    </Grid>
+
+                                    <Label Style="{StaticResource Muted}" FontSize="12"
+                                           Text="🔒  Your document is never shown to your landlord or other renters, and it's deleted as soon as it's checked. Reviews always stay anonymous." />
+                                </VerticalStackLayout>
+                            </Border>
+                        </VerticalStackLayout>
+
                         <Button Text="Submit review" Style="{StaticResource PrimaryButton}" Clicked="OnSubmitReviewClicked" />
                     </VerticalStackLayout>
                 </Border>

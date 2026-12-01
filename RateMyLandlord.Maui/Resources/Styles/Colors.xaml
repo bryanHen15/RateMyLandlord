@@ -37,6 +37,8 @@
     <Color x:Key="RatingPoor">#DC2626</Color>
     <Color x:Key="GoodTintLight">#ECFDF3</Color>
     <Color x:Key="GoodTintDark">#132A1D</Color>
+    <Color x:Key="OkayTintLight">#FFF7E6</Color>
+    <Color x:Key="OkayTintDark">#2E2412</Color>
     <Color x:Key="PoorTintLight">#FEF2F2</Color>
     <Color x:Key="PoorTintDark">#2E1616</Color>
 

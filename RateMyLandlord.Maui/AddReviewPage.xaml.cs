@@ -10,11 +10,92 @@ public partial class AddReviewPage : ContentPage
 
     private LandlordProperty? _preselected;
     private string? _tenancy;
+    private string? _proofType;
+    private FileResult? _proofFile;
+    private readonly List<Button> _proofTypeButtons = [];
 
     public AddReviewPage()
     {
         InitializeComponent();
         UpdateTenancyButtons();
+        BuildProofTypeChips();
+    }
+
+    // ---------- Step 5: proof of residence ----------
+
+    private void BuildProofTypeChips()
+    {
+        foreach (var (name, emoji, _) in VerificationPolicy.ProofTypes)
+        {
+            var chip = new Button { Text = $"{emoji}  {name}", Margin = new Thickness(0, 0, 8, 8) };
+            chip.Clicked += (_, _) =>
+            {
+                _proofType = _proofType == name ? null : name; // tap again to unselect
+                UpdateProofUi();
+            };
+            _proofTypeButtons.Add(chip);
+            ProofTypeChips.Add(chip);
+        }
+        UpdateProofUi();
+    }
+
+    private void UpdateProofUi()
+    {
+        for (int i = 0; i < _proofTypeButtons.Count; i++)
+            _proofTypeButtons[i].Style = RatingUi.Style(VerificationPolicy.ProofTypes[i].Name == _proofType ? "ChipSelected" : "Chip");
+
+        var hint = VerificationPolicy.ProofTypes.FirstOrDefault(p => p.Name == _proofType).Hint;
+        ProofHintLabel.Text = hint is null ? "" : $"Tip: {hint}. Make sure your name and the address are visible.";
+        ProofHintLabel.IsVisible = hint is not null;
+
+        RemoveFileButton.IsVisible = _proofFile is not null;
+        ChooseFileButton.Text = _proofFile is null ? "📎  Choose file" : "📎  Change file";
+        if (_proofFile is null)
+        {
+            SelectedFileLabel.Text = "PDF or photo, up to 10 MB";
+            SelectedFileLabel.Style = RatingUi.Style("Muted");
+        }
+    }
+
+    private async void OnChooseFileClicked(object? sender, EventArgs e)
+    {
+        try
+        {
+            var file = await FilePicker.Default.PickAsync(new PickOptions
+            {
+                PickerTitle = "Choose your proof of residence",
+                FileTypes = VerificationPolicy.PickerFileTypes
+            });
+            if (file is null)
+                return; // user cancelled
+
+            long size;
+            await using (var stream = await file.OpenReadAsync())
+                size = stream.Length;
+
+            var error = VerificationPolicy.Validate(file.FileName, size);
+            if (error is not null)
+            {
+                await DisplayAlertAsync("Can't use that file", error, "OK");
+                return;
+            }
+
+            _proofFile = file;
+            UpdateProofUi();
+            SelectedFileLabel.Text = $"📄  {file.FileName}  ({size / 1024.0 / 1024.0:0.0} MB)";
+            SelectedFileLabel.Style = null;
+            SelectedFileLabel.FontSize = 14;
+        }
+        catch (Exception ex)
+        {
+            await DisplayAlertAsync("Couldn't open file", ex.Message, "OK");
+        }
+    }
+
+    private void OnRemoveFileClicked(object? sender, EventArgs e)
+    {
+        _proofFile = null;
+        UpdateProofUi();
     }
 
     public AddReviewPage(LandlordProperty preselected) : this()
@@ -111,6 +192,26 @@ public partial class AddReviewPage : ContentPage
             return;
         }
 
+        if (_proofFile is not null && _proofType is null)
+        {
+            await DisplayAlertAsync("What did you upload?", "Pick the document type (lease, utility bill...) so we know what to check.", "OK");
+            return;
+        }
+
+        var verification = VerificationStatus.None;
+        if (_proofFile is not null)
+        {
+            try
+            {
+                verification = await VerificationService.SubmitAsync(_proofFile, _proofType!);
+            }
+            catch (Exception ex)
+            {
+                await DisplayAlertAsync("Couldn't submit your document", ex.Message, "OK");
+                return;
+            }
+        }
+
         PropertyStore.AddReview(
             selected,
             new TenantReview(
@@ -121,15 +222,24 @@ public partial class AddReviewPage : ContentPage
                 ProsEntry.Text?.Trim() ?? "",
                 ConsEntry.Text?.Trim() ?? "",
                 _tenancy,
-                DateTime.Now));
+                DateTime.Now,
+                verification,
+                verification == VerificationStatus.None ? null : _proofType));
 
         foreach (var rating in AllRatings)
             rating.Value = 0;
         _tenancy = null;
         UpdateTenancyButtons();
         ProsEntry.Text = ConsEntry.Text = string.Empty;
+        _proofFile = null;
+        _proofType = null;
+        UpdateProofUi();
 
-        await DisplayAlertAsync("Thanks! 🎉", "Your review has been posted.", "OK");
+        await DisplayAlertAsync("Thanks! 🎉",
+            verification == VerificationStatus.Pending
+                ? "Your review is posted. It will get the ✓ Verified tenant badge once your document has been checked."
+                : "Your review has been posted.",
+            "OK");
 
         if (_preselected is not null)
         {

@@ -25,6 +25,17 @@ public static class PropertyStore
         Save();
     }
 
+    /// <summary>Swap a review for an updated copy (reviews are immutable records).</summary>
+    public static TenantReview ReplaceReview(LandlordProperty property, TenantReview original, TenantReview updated)
+    {
+        var index = property.Reviews.FindIndex(r => ReferenceEquals(r, original));
+        if (index < 0)
+            throw new InvalidOperationException("Review not found on this property.");
+        property.Reviews[index] = updated;
+        Save();
+        return updated;
+    }
+
     /// <summary>Finds an existing property with the same address (ignores case, punctuation and extra spaces).</summary>
     public static LandlordProperty? FindByAddress(string propertyAddress)
     {
@@ -100,13 +111,29 @@ public record TenantReview(
     string Pros,
     string Cons,
     string TenancyStatus = "Unspecified",
-    DateTime? SubmittedOn = null)
+    DateTime? SubmittedOn = null,
+    VerificationStatus Verification = VerificationStatus.None,
+    string? ProofType = null)
 {
     [JsonIgnore]
     public double OverallScore => (Maintenance + Communication + Habitability + LeaseFairness) / 4.0;
+
+    [JsonIgnore]
+    public bool IsVerified => Verification == VerificationStatus.Verified;
+
+    /// <summary>Verified reviews count double in averages; everything else counts once.</summary>
+    [JsonIgnore]
+    public double Weight => IsVerified ? VerificationPolicy.VerifiedWeight : 1.0;
 }
 
-public record RatingSummary(int ReviewCount, double OverallAverage, double MaintenanceAvg, double CommunicationAvg, double HabitabilityAvg, double LeaseFairnessAvg);
+public record RatingSummary(
+    int ReviewCount,
+    double OverallAverage,
+    double MaintenanceAvg,
+    double CommunicationAvg,
+    double HabitabilityAvg,
+    double LeaseFairnessAvg,
+    int VerifiedCount = 0);
 
 public class LandlordProperty(string landlordOrManager, string propertyAddress)
 {
@@ -117,14 +144,21 @@ public class LandlordProperty(string landlordOrManager, string propertyAddress)
     [JsonIgnore]
     public string DisplayTitle => $"{PropertyAddress} — {LandlordOrManager}";
 
-    public RatingSummary GetSummary() =>
-        Reviews.Count == 0
-            ? new RatingSummary(0, 0, 0, 0, 0, 0)
-            : new RatingSummary(
-                Reviews.Count,
-                Reviews.Average(r => r.OverallScore),
-                Reviews.Average(r => r.Maintenance),
-                Reviews.Average(r => r.Communication),
-                Reviews.Average(r => r.Habitability),
-                Reviews.Average(r => r.LeaseFairness));
+    public RatingSummary GetSummary()
+    {
+        if (Reviews.Count == 0)
+            return new RatingSummary(0, 0, 0, 0, 0, 0);
+
+        var totalWeight = Reviews.Sum(r => r.Weight);
+        double WeightedAvg(Func<TenantReview, double> pick) => Reviews.Sum(r => pick(r) * r.Weight) / totalWeight;
+
+        return new RatingSummary(
+            Reviews.Count,
+            WeightedAvg(r => r.OverallScore),
+            WeightedAvg(r => r.Maintenance),
+            WeightedAvg(r => r.Communication),
+            WeightedAvg(r => r.Habitability),
+            WeightedAvg(r => r.LeaseFairness),
+            Reviews.Count(r => r.IsVerified));
+    }
 }
