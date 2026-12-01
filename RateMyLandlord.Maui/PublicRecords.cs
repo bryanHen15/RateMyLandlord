@@ -26,8 +26,22 @@ public record BuildingRegistration(string? Owner, string? ManagingAgent)
     public string? DisplayLandlord => ManagingAgent ?? Owner;
 }
 
+/// <summary>
+/// How wide the HPD violation lookup is. Most NYC tax lots hold one building, but complexes
+/// (e.g. Co-op City, ~220 buildings on one lot) put many buildings on the same BBL.
+/// </summary>
+public enum RecordScope
+{
+    /// <summary>Everything on the tax lot (BBL). Default.</summary>
+    Lot,
+    /// <summary>Only this building (BIN).</summary>
+    Building
+}
+
 public record PublicRecordReport(
     BuildingMatch Building,
+    RecordScope Scope,
+    int BuildingsOnLot,
     ViolationSummary Violations,
     IReadOnlyList<ComplaintCount> Complaints311,
     int Total311,
@@ -52,6 +66,9 @@ public static class NycPublicRecords
     private static readonly Dictionary<string, Task<PublicRecordReport?>> Cache = new();
     private static readonly Dictionary<string, Task<BuildingMatch?>> GeocodeCache = new();
     private static readonly Dictionary<string, Task<OpenViolationCounts?>> SnapshotCache = new();
+    private static readonly Dictionary<string, Task<int>> LotCountCache = new();
+    private static readonly Dictionary<string, Task<(IReadOnlyList<ComplaintCount> Top, int Total)>> ComplaintsCache = new();
+    private static readonly Dictionary<string, Task<BuildingRegistration?>> RegistrationCache = new();
 
     // Search results can show many cards at once; don't fire dozens of requests in parallel.
     private static readonly SemaphoreSlim SnapshotThrottle = new(3);
@@ -64,8 +81,8 @@ public static class NycPublicRecords
     }
 
     /// <summary>Full report for an address. Returns null if it isn't a recognizable NYC building. Results are cached per session.</summary>
-    public static Task<PublicRecordReport?> GetReportAsync(string address) =>
-        CachedAsync(Cache, address, () => LoadReportAsync(address));
+    public static Task<PublicRecordReport?> GetReportAsync(string address, RecordScope scope = RecordScope.Lot) =>
+        CachedAsync(Cache, $"{scope}|{address}", () => LoadReportAsync(address, scope));
 
     /// <summary>
     /// Cheap per-building check used on search cards: geocode + one grouped count of open HPD
@@ -110,18 +127,42 @@ public static class NycPublicRecords
         }
     }
 
-    private static async Task<PublicRecordReport?> LoadReportAsync(string address)
+    private static async Task<PublicRecordReport?> LoadReportAsync(string address, RecordScope scope)
     {
         var building = await GeocodeCachedAsync(address);
         if (building is null)
             return null;
 
-        var violations = GetViolationsAsync(building.Bbl);
-        var complaints = Get311Async(building.Bbl);
-        var registration = GetRegistrationAsync(building.Bin);
-        await Task.WhenAll(violations, complaints, registration);
+        // HPD violations can be filtered per building (BIN) or per tax lot (BBL).
+        // 311 only records the BBL, so complaints are always lot-wide.
+        var violationFilter = scope == RecordScope.Building ? $"bin='{building.Bin}'" : $"bbl='{building.Bbl}'";
 
-        return new PublicRecordReport(building, violations.Result, complaints.Result.Top, complaints.Result.Total, registration.Result);
+        // Only the violation queries depend on scope; the rest is cached per lot/building so
+        // switching scope doesn't re-run the slow 311 query.
+        var violations = GetViolationsAsync(violationFilter);
+        var buildingsOnLot = CachedAsync(LotCountCache, building.Bbl, () => CountBuildingsOnLotAsync(building.Bbl));
+        var complaints = CachedAsync(ComplaintsCache, building.Bbl, () => Get311Async(building.Bbl));
+        var registration = CachedAsync(RegistrationCache, building.Bin, () => GetRegistrationAsync(building.Bin));
+        await Task.WhenAll(violations, buildingsOnLot, complaints, registration);
+
+        return new PublicRecordReport(building, scope, buildingsOnLot.Result, violations.Result,
+            complaints.Result.Top, complaints.Result.Total, registration.Result);
+    }
+
+    /// <summary>Distinct buildings on the lot that appear in HPD's records (1 for most addresses).</summary>
+    private static async Task<int> CountBuildingsOnLotAsync(string bbl)
+    {
+        try
+        {
+            var rows = await SoqlAsync("wvxf-dwi5",
+                ("$select", "count(distinct bin) AS b"),
+                ("$where", $"bbl='{bbl}'"));
+            return Math.Max(1, rows.Sum(r => Int(r, "b")));
+        }
+        catch (HttpRequestException)
+        {
+            return 1; // only used to decide whether to offer the toggle
+        }
     }
 
     // ---------- 1. Geocoding ----------
@@ -173,20 +214,22 @@ public static class NycPublicRecords
 
     // ---------- 2. HPD violations ----------
 
-    private static async Task<ViolationSummary> GetViolationsAsync(string bbl)
+    /// <param name="filter">SoQL condition selecting the building(s), e.g. <c>bbl='2028800017'</c> or <c>bin='2009171'</c>.
+    /// Built only from validated all-digit ids.</param>
+    private static async Task<ViolationSummary> GetViolationsAsync(string filter)
     {
         var since = DateTime.Today.AddYears(-3).ToString("yyyy-MM-dd'T'00:00:00", CultureInfo.InvariantCulture);
 
         var openByClassTask = SoqlAsync("wvxf-dwi5",
             ("$select", "class, count(*) AS n"),
-            ("$where", $"bbl='{bbl}' AND violationstatus='Open'"),
+            ("$where", $"{filter} AND violationstatus='Open'"),
             ("$group", "class"));
         var recentCountTask = SoqlAsync("wvxf-dwi5",
             ("$select", "count(*) AS n"),
-            ("$where", $"bbl='{bbl}' AND inspectiondate>='{since}'"));
+            ("$where", $"{filter} AND inspectiondate>='{since}'"));
         var recentOpenTask = SoqlAsync("wvxf-dwi5",
             ("$select", "class, inspectiondate, novdescription"),
-            ("$where", $"bbl='{bbl}' AND violationstatus='Open'"),
+            ("$where", $"{filter} AND violationstatus='Open'"),
             ("$order", "inspectiondate DESC"),
             ("$limit", "3"));
         await Task.WhenAll(openByClassTask, recentCountTask, recentOpenTask);

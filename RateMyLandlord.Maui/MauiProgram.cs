@@ -51,6 +51,17 @@ namespace RateMyLandlord.Maui
 #endif
             });
 
+#if WINDOWS
+            // Pages fill in asynchronously (public records, warnings). Without this, WinUI's ScrollViewer
+            // sometimes jumps down the page on its own: it scrolls to whatever control receives initial
+            // keyboard focus, and "anchors" to content as cards above it change size.
+            ScrollViewHandler.Mapper.AppendToMapping("NoAutoScroll", (handler, _) =>
+            {
+                handler.PlatformView.VerticalAnchorRatio = double.NaN;
+                Microsoft.UI.Xaml.Controls.ScrollViewer.SetBringIntoViewOnFocusChange(handler.PlatformView, false);
+            });
+#endif
+
             PickerHandler.Mapper.AppendToMapping("Borderless", (handler, _) =>
             {
 #if ANDROID

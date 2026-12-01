@@ -7,6 +7,7 @@ public partial class PropertyDetailPage : ContentPage
     private LandlordProperty _property;
     private bool _verifiedOnly;
     private bool _recordsRequested;
+    private RecordScope _scope = RecordScope.Lot;
 
     /// <param name="preloadedRecords">Report already fetched by a search lookup, so we don't fetch twice.</param>
     public PropertyDetailPage(LandlordProperty property, PublicRecordReport? preloadedRecords = null)
@@ -16,6 +17,7 @@ public partial class PropertyDetailPage : ContentPage
         if (preloadedRecords is not null)
         {
             _recordsRequested = true;
+            _scope = preloadedRecords.Scope;
             RenderPublicRecords(preloadedRecords);
         }
     }
@@ -45,7 +47,7 @@ public partial class PropertyDetailPage : ContentPage
 
         try
         {
-            var report = await NycPublicRecords.GetReportAsync(_property.PropertyAddress);
+            var report = await NycPublicRecords.GetReportAsync(_property.PropertyAddress, _scope);
             if (report is null)
             {
                 PublicRecordsContainer.Children.Clear();
@@ -76,11 +78,43 @@ public partial class PropertyDetailPage : ContentPage
         return stack;
     }
 
+    /// <summary>Lot vs. single-building toggle; only shown when the tax lot holds several buildings.</summary>
+    private View ScopeToggle(PublicRecordReport report)
+    {
+        var stack = new VerticalStackLayout { Spacing = 8 };
+        stack.Add(RatingUi.Muted(
+            $"📍  This address is one of {report.BuildingsOnLot} buildings on the same tax lot. Show violations for:", 13));
+
+        var row = new HorizontalStackLayout { Spacing = 8 };
+        foreach (var (scope, text) in new[]
+                 {
+                     (RecordScope.Lot, $"🏘️  Whole lot ({report.BuildingsOnLot} buildings)"),
+                     (RecordScope.Building, "🏢  Just this building")
+                 })
+        {
+            var chip = new Button { Text = text, Style = RatingUi.Style(scope == report.Scope ? "ChipSelected" : "Chip") };
+            chip.Clicked += async (_, _) =>
+            {
+                if (_scope == scope) return;
+                _scope = scope;
+                await LoadPublicRecordsAsync();
+            };
+            row.Add(chip);
+        }
+        stack.Add(row);
+        return stack;
+    }
+
     private void RenderPublicRecords(PublicRecordReport report)
     {
         var v = report.Violations;
+        // "Just this building" only differs from the lot view when the lot has several buildings.
+        var buildingOnly = report.Scope == RecordScope.Building && report.BuildingsOnLot > 1;
         PublicRecordsContainer.Children.Clear();
         PublicRecordsContainer.Add(PublicRecordsHeader());
+
+        if (report.BuildingsOnLot > 1)
+            PublicRecordsContainer.Add(ScopeToggle(report));
 
         // Open violations by severity
         var tiles = new Grid
@@ -91,13 +125,18 @@ public partial class PropertyDetailPage : ContentPage
         tiles.Add(StatTile(v.OpenC.ToString(), "Open: immediately hazardous", v.OpenC > 0 ? RatingUi.Poor : RatingUi.Good), 0);
         tiles.Add(StatTile(v.OpenB.ToString(), "Open: hazardous", v.OpenB > 0 ? RatingUi.Okay : RatingUi.Good), 1);
         tiles.Add(StatTile(v.OpenA.ToString(), "Open: non-hazardous", RatingUi.Res("MutedLight")), 2);
-        tiles.Add(StatTile(report.Total311.ToString(), "311 housing complaints (12 mo)", report.Total311 > 10 ? RatingUi.Okay : RatingUi.Res("MutedLight")), 3);
+        tiles.Add(StatTile(report.Total311.ToString(),
+            buildingOnly ? "311 housing complaints (12 mo, whole lot)" : "311 housing complaints (12 mo)",
+            report.Total311 > 10 ? RatingUi.Okay : RatingUi.Res("MutedLight")), 3);
         PublicRecordsContainer.Add(tiles);
 
+        var where = report.BuildingsOnLot <= 1 ? "" : buildingOnly ? "In this building: " : "Across the whole lot: ";
         PublicRecordsContainer.Add(RatingUi.Muted(
             v.OpenTotal == 0 && v.LastThreeYears == 0
-                ? "✓ No HPD violations recorded in the last 3 years."
-                : $"{v.LastThreeYears} HPD violation{(v.LastThreeYears == 1 ? "" : "s")} issued in the last 3 years, {v.OpenTotal} still open.", 13));
+                ? $"✓ {where}No HPD violations recorded in the last 3 years."
+                : $"{where}{v.LastThreeYears} HPD violation{(v.LastThreeYears == 1 ? "" : "s")} issued in the last 3 years, {v.OpenTotal} still open.", 13));
+        if (buildingOnly)
+            PublicRecordsContainer.Add(RatingUi.Muted("311 doesn't record individual buildings, so complaints still cover the whole lot.", 12));
 
         // Top 311 complaint types
         if (report.Complaints311.Count > 0)
@@ -154,7 +193,7 @@ public partial class PropertyDetailPage : ContentPage
         }
 
         PublicRecordsContainer.Add(RatingUi.Muted(
-            $"Matched to {report.Building.Label} (BBL {report.Building.Bbl}). Source: NYC HPD & 311 via NYC Open Data. " +
+            $"Matched to {report.Building.Label} (BBL {report.Building.Bbl}, BIN {report.Building.Bin}). Source: NYC HPD & 311 via NYC Open Data. " +
             "Public records show reported problems, not tenant opinions.", 11));
     }
 
