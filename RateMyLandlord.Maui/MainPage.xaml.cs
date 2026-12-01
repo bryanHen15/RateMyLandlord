@@ -68,21 +68,102 @@ public partial class MainPage : ContentPage
 
         if (matches.Count == 0)
         {
-            ResultsContainer.Add(RatingUi.EmptyState(
-                "🔎",
-                "No matching properties",
-                "Nobody has reviewed this address yet. Add it and be the first!",
-                "+ Add this property",
-                async () =>
-                {
-                    AddReviewPage.PendingAddress = query;
-                    await Shell.Current.GoToAsync("//AddReviewPage");
-                }));
+            ResultsContainer.Add(BuildNoMatchesCard(query));
             return;
         }
 
         foreach (var prop in matches)
             ResultsContainer.Add(BuildCard(prop));
+    }
+
+    /// <summary>
+    /// No reviews for this address yet. If it looks like a street address, offer to pull NYC public
+    /// records so the renter still leaves with something useful.
+    /// </summary>
+    private View BuildNoMatchesCard(string query)
+    {
+        var looksLikeAddress = query.Length > 0 && char.IsDigit(query[0]);
+
+        var stack = new VerticalStackLayout { Spacing = 10, Padding = new Thickness(10, 20) };
+        stack.Add(new Label { Text = looksLikeAddress ? "🏛️" : "🔎", FontSize = 44, HorizontalOptions = LayoutOptions.Center });
+        stack.Add(new Label
+        {
+            Text = "No tenant reviews for this address yet",
+            FontSize = 18,
+            FontFamily = "OpenSansSemibold",
+            HorizontalOptions = LayoutOptions.Center
+        });
+        stack.Add(new Label
+        {
+            Text = looksLikeAddress
+                ? "We can still check official NYC records: HPD violations, 311 complaints, and who's registered as the owner."
+                : "Try searching a street address (e.g. \"1520 Sedgwick Ave, Bronx\") to see NYC public records, or add the property yourself.",
+            Style = RatingUi.Style("Muted"),
+            HorizontalTextAlignment = TextAlignment.Center,
+            HorizontalOptions = LayoutOptions.Center,
+            MaximumWidthRequest = 560
+        });
+
+        var buttons = new HorizontalStackLayout { Spacing = 10, HorizontalOptions = LayoutOptions.Center, Margin = new Thickness(0, 8, 0, 0) };
+        var status = new HorizontalStackLayout { Spacing = 10, HorizontalOptions = LayoutOptions.Center, IsVisible = false };
+
+        if (looksLikeAddress)
+        {
+            var lookup = new Button { Text = "🏛️  Check NYC public records", Style = RatingUi.Style("PrimaryButton") };
+            lookup.Clicked += async (_, _) => await LookUpPublicRecordsAsync(query, buttons, status);
+            buttons.Add(lookup);
+        }
+
+        var add = new Button
+        {
+            Text = "+ Add this property",
+            Style = RatingUi.Style(looksLikeAddress ? "SecondaryButton" : "PrimaryButton")
+        };
+        add.Clicked += async (_, _) =>
+        {
+            AddReviewPage.PendingAddress = query;
+            await Shell.Current.GoToAsync("//AddReviewPage");
+        };
+        buttons.Add(add);
+
+        stack.Add(buttons);
+        stack.Add(status);
+        return RatingUi.Card(stack);
+    }
+
+    private async Task LookUpPublicRecordsAsync(string query, View buttons, HorizontalStackLayout status)
+    {
+        buttons.IsVisible = false;
+        status.Children.Clear();
+        status.Add(new ActivityIndicator { IsRunning = true, WidthRequest = 22, HeightRequest = 22, Color = RatingUi.Res("Primary") });
+        status.Add(RatingUi.Muted("Searching NYC housing records… this can take a few seconds."));
+        status.IsVisible = true;
+
+        try
+        {
+            var report = await NycPublicRecords.GetReportAsync(query);
+            if (report is null)
+            {
+                await DisplayAlertAsync("No NYC match",
+                    "We couldn't match that to a New York City building. Check the street number and add the borough, " +
+                    "e.g. \"89-14 Parsons Blvd, Queens\".", "OK");
+                return;
+            }
+
+            // Reuse the listing if this building is already in the app under a slightly different spelling.
+            var property = PropertyStore.FindByAddress(report.Building.Address)
+                           ?? new LandlordProperty(report.Registration?.DisplayLandlord ?? "Landlord not registered", report.Building.Address);
+            await Navigation.PushAsync(new PropertyDetailPage(property, report));
+        }
+        catch (Exception)
+        {
+            await DisplayAlertAsync("Couldn't reach NYC Open Data", "Check your internet connection and try again.", "OK");
+        }
+        finally
+        {
+            status.IsVisible = false;
+            buttons.IsVisible = true;
+        }
     }
 
     private View BuildCard(LandlordProperty prop)

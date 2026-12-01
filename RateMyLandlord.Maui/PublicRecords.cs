@@ -1,0 +1,262 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace RateMyLandlord.Maui;
+
+public record BuildingMatch(string Label, string Address, string Borough, string Bbl, string Bin);
+
+public record ViolationItem(string Class, DateTime? InspectionDate, string Description);
+
+public record ViolationSummary(int OpenA, int OpenB, int OpenC, int LastThreeYears, IReadOnlyList<ViolationItem> RecentOpen)
+{
+    public int OpenTotal => OpenA + OpenB + OpenC;
+}
+
+public record ComplaintCount(string Type, int Count);
+
+public record BuildingRegistration(string? Owner, string? ManagingAgent)
+{
+    /// <summary>Best name to show as "the landlord": the management company if registered, else the owner.</summary>
+    public string? DisplayLandlord => ManagingAgent ?? Owner;
+}
+
+public record PublicRecordReport(
+    BuildingMatch Building,
+    ViolationSummary Violations,
+    IReadOnlyList<ComplaintCount> Complaints311,
+    int Total311,
+    BuildingRegistration? Registration);
+
+/// <summary>
+/// Looks up free NYC public housing data for an address, so buildings without tenant reviews
+/// still have something useful to show:
+///   1. NYC GeoSearch (Planning Labs)     address → BBL (tax lot) + BIN (building id)
+///   2. HPD Housing Maintenance Violations (NYC Open Data, wvxf-dwi5)
+///   3. 311 Service Requests, HPD agency only (erm2-nwe9)
+///   4. HPD Multiple Dwelling Registrations + Contacts (tesw-yqqr, feu5-w2e2) → owner / managing agent
+/// No API keys needed. Unauthenticated Socrata requests are rate-limited; add an app token
+/// (X-App-Token header) once real traffic arrives.
+/// </summary>
+public static class NycPublicRecords
+{
+    private const string GeoSearchUrl = "https://geosearch.planninglabs.nyc/v2/search";
+    private const string OpenDataUrl = "https://data.cityofnewyork.us/resource";
+
+    private static readonly HttpClient Http = CreateClient();
+    private static readonly Dictionary<string, Task<PublicRecordReport?>> Cache = new();
+
+    private static HttpClient CreateClient()
+    {
+        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("RateMyLandlord/1.0");
+        return client;
+    }
+
+    /// <summary>Full report for an address. Returns null if it isn't a recognizable NYC building. Results are cached per session.</summary>
+    public static Task<PublicRecordReport?> GetReportAsync(string address)
+    {
+        var key = address.Trim().ToLowerInvariant();
+        lock (Cache)
+        {
+            if (Cache.TryGetValue(key, out var cached) && !cached.IsFaulted)
+                return cached;
+            var task = LoadReportAsync(address);
+            Cache[key] = task;
+            return task;
+        }
+    }
+
+    private static async Task<PublicRecordReport?> LoadReportAsync(string address)
+    {
+        var building = await GeocodeAsync(address);
+        if (building is null)
+            return null;
+
+        var violations = GetViolationsAsync(building.Bbl);
+        var complaints = Get311Async(building.Bbl);
+        var registration = GetRegistrationAsync(building.Bin);
+        await Task.WhenAll(violations, complaints, registration);
+
+        return new PublicRecordReport(building, violations.Result, complaints.Result.Top, complaints.Result.Total, registration.Result);
+    }
+
+    // ---------- 1. Geocoding ----------
+
+    public static async Task<BuildingMatch?> GeocodeAsync(string address)
+    {
+        var cleaned = CleanAddress(address);
+        var houseNumber = LeadingHouseNumber(cleaned);
+        if (houseNumber is null)
+            return null; // need a street number to identify a single building
+
+        using var doc = await GetJsonAsync($"{GeoSearchUrl}?size=1&text={Uri.EscapeDataString(cleaned)}");
+        if (!doc.RootElement.TryGetProperty("features", out var features) || features.GetArrayLength() == 0)
+            return null;
+
+        var props = features[0].GetProperty("properties");
+        if (!props.TryGetProperty("addendum", out var addendum) || !addendum.TryGetProperty("pad", out var pad))
+            return null;
+
+        var bbl = pad.GetProperty("bbl").GetString() ?? "";
+        var bin = pad.GetProperty("bin").GetString() ?? "";
+        var matchedNumber = props.TryGetProperty("housenumber", out var hn) ? hn.GetString() : null;
+
+        // GeoSearch falls back to "nearest thing on that street" for unknown addresses. Only accept
+        // a result for the same house number, so we never show another building's records.
+        if (!IsDigits(bbl, 10) || !IsDigits(bin, 7) || NormalizeNumber(matchedNumber) != NormalizeNumber(houseNumber))
+            return null;
+
+        var name = props.GetProperty("name").GetString() ?? cleaned;
+        var borough = props.TryGetProperty("borough", out var b) ? b.GetString() ?? "" : "";
+        var label = props.TryGetProperty("label", out var l) ? l.GetString() ?? name : name;
+        var prettyAddress = $"{ToTitle(name)}, {borough}".TrimEnd(',', ' ');
+        return new BuildingMatch(label.Replace(", USA", ""), prettyAddress, borough, bbl, bin);
+    }
+
+    /// <summary>Drop apartment/unit parts; GeoSearch works per building.</summary>
+    private static string CleanAddress(string address) =>
+        Regex.Replace(address, @"[,\s]+(apt\.?|apartment|unit|suite|ste\.?|#)\s*[\w-]+", "", RegexOptions.IgnoreCase).Trim();
+
+    private static string? LeadingHouseNumber(string address)
+    {
+        var m = Regex.Match(address, @"^\s*(\d+(?:-\d+)?[A-Za-z]?)\b");
+        return m.Success ? m.Groups[1].Value : null;
+    }
+
+    private static string NormalizeNumber(string? n) => (n ?? "").Replace("-", "").Trim().ToUpperInvariant();
+
+    private static bool IsDigits(string s, int length) => s.Length == length && s.All(char.IsDigit);
+
+    // ---------- 2. HPD violations ----------
+
+    private static async Task<ViolationSummary> GetViolationsAsync(string bbl)
+    {
+        var since = DateTime.Today.AddYears(-3).ToString("yyyy-MM-dd'T'00:00:00", CultureInfo.InvariantCulture);
+
+        var openByClassTask = SoqlAsync("wvxf-dwi5",
+            ("$select", "class, count(*) AS n"),
+            ("$where", $"bbl='{bbl}' AND violationstatus='Open'"),
+            ("$group", "class"));
+        var recentCountTask = SoqlAsync("wvxf-dwi5",
+            ("$select", "count(*) AS n"),
+            ("$where", $"bbl='{bbl}' AND inspectiondate>='{since}'"));
+        var recentOpenTask = SoqlAsync("wvxf-dwi5",
+            ("$select", "class, inspectiondate, novdescription"),
+            ("$where", $"bbl='{bbl}' AND violationstatus='Open'"),
+            ("$order", "inspectiondate DESC"),
+            ("$limit", "3"));
+        await Task.WhenAll(openByClassTask, recentCountTask, recentOpenTask);
+
+        int OpenOf(string cls) => openByClassTask.Result
+            .Where(r => Str(r, "class") == cls).Sum(r => Int(r, "n"));
+
+        var recent = recentOpenTask.Result.Select(r => new ViolationItem(
+            Str(r, "class") ?? "?",
+            DateTime.TryParse(Str(r, "inspectiondate"), CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null,
+            CleanViolationText(Str(r, "novdescription") ?? ""))).ToList();
+
+        return new ViolationSummary(OpenOf("A"), OpenOf("B"), OpenOf("C"),
+            recentCountTask.Result.Sum(r => Int(r, "n")), recent);
+    }
+
+    /// <summary>"§ 27-2005 ADM CODE: REPAIR THE BROKEN..." → "Repair the broken..."</summary>
+    public static string CleanViolationText(string text)
+    {
+        var t = text.Trim();
+        var colon = t.IndexOf(':');
+        if (t.StartsWith('§') && colon is > 0 and < 160)
+            t = t[(colon + 1)..];
+        else
+            t = Regex.Replace(t, @"^§[\d\s,.\-§()A-Z]*?(ADM CODE|HMC|MDL|RCNY)\s*", "");
+        t = Regex.Replace(t.Trim(), @"\s+", " ").ToLowerInvariant();
+        return t.Length == 0 ? text : char.ToUpperInvariant(t[0]) + t[1..];
+    }
+
+    // ---------- 3. 311 ----------
+
+    private static async Task<(IReadOnlyList<ComplaintCount> Top, int Total)> Get311Async(string bbl)
+    {
+        var since = DateTime.Today.AddYears(-1).ToString("yyyy-MM-dd'T'00:00:00", CultureInfo.InvariantCulture);
+        var rows = await SoqlAsync("erm2-nwe9",
+            ("$select", "complaint_type, count(*) AS n"),
+            ("$where", $"bbl='{bbl}' AND agency='HPD' AND created_date>='{since}'"),
+            ("$group", "complaint_type"),
+            ("$order", "n DESC"),
+            ("$limit", "50"));
+
+        var all = rows.Select(r => new ComplaintCount(ToSentence(Str(r, "complaint_type") ?? "Other"), Int(r, "n"))).ToList();
+        return (all.Take(5).ToList(), all.Sum(c => c.Count));
+    }
+
+    // ---------- 4. Registration (owner / managing agent) ----------
+
+    private static async Task<BuildingRegistration?> GetRegistrationAsync(string bin)
+    {
+        try
+        {
+            var regs = await SoqlAsync("tesw-yqqr",
+                ("$where", $"bin='{bin}'"),
+                ("$order", "lastregistrationdate DESC"),
+                ("$limit", "1"));
+            var regId = regs.Select(r => Str(r, "registrationid")).FirstOrDefault();
+            if (regId is null || !regId.All(char.IsDigit))
+                return null;
+
+            var contacts = await SoqlAsync("feu5-w2e2", ("$where", $"registrationid={regId}"));
+
+            string? NameOf(params string[] types)
+            {
+                foreach (var type in types)
+                {
+                    var c = contacts.FirstOrDefault(x => Str(x, "type") == type);
+                    if (c.ValueKind != JsonValueKind.Object) continue;
+                    var corp = Str(c, "corporationname");
+                    if (!string.IsNullOrWhiteSpace(corp)) return ToTitle(corp);
+                    var person = $"{Str(c, "firstname")} {Str(c, "lastname")}".Trim();
+                    if (person.Length > 0) return ToTitle(person);
+                }
+                return null;
+            }
+
+            var owner = NameOf("CorporateOwner", "IndividualOwner", "JointOwner");
+            var agent = NameOf("Agent");
+            return owner is null && agent is null ? null : new BuildingRegistration(owner, agent);
+        }
+        catch (HttpRequestException)
+        {
+            return null; // registration is a nice-to-have; don't fail the whole report
+        }
+    }
+
+    // ---------- helpers ----------
+
+    private static async Task<List<JsonElement>> SoqlAsync(string dataset, params (string Key, string Value)[] query)
+    {
+        var qs = string.Join("&", query.Select(q => $"{q.Key}={Uri.EscapeDataString(q.Value)}"));
+        using var doc = await GetJsonAsync($"{OpenDataUrl}/{dataset}.json?{qs}");
+        return doc.RootElement.EnumerateArray().Select(e => e.Clone()).ToList();
+    }
+
+    private static async Task<JsonDocument> GetJsonAsync(string url)
+    {
+        using var response = await Http.GetAsync(url);
+        response.EnsureSuccessStatusCode();
+        await using var stream = await response.Content.ReadAsStreamAsync();
+        return await JsonDocument.ParseAsync(stream);
+    }
+
+    private static string? Str(JsonElement e, string name) =>
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) ? v.ToString() : null;
+
+    private static int Int(JsonElement e, string name) => int.TryParse(Str(e, name), out var n) ? n : 0;
+
+    private static string ToTitle(string s) =>
+        CultureInfo.InvariantCulture.TextInfo.ToTitleCase(s.Trim().ToLowerInvariant());
+
+    private static string ToSentence(string s)
+    {
+        var t = s.Trim().ToLowerInvariant();
+        return t.Length == 0 ? t : char.ToUpperInvariant(t[0]) + t[1..];
+    }
+}

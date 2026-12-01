@@ -4,19 +4,182 @@ namespace RateMyLandlord.Maui;
 
 public partial class PropertyDetailPage : ContentPage
 {
-    private readonly LandlordProperty _property;
+    private LandlordProperty _property;
     private bool _verifiedOnly;
+    private bool _recordsRequested;
 
-    public PropertyDetailPage(LandlordProperty property)
+    /// <param name="preloadedRecords">Report already fetched by a search lookup, so we don't fetch twice.</param>
+    public PropertyDetailPage(LandlordProperty property, PublicRecordReport? preloadedRecords = null)
     {
         InitializeComponent();
         _property = property;
+        if (preloadedRecords is not null)
+        {
+            _recordsRequested = true;
+            RenderPublicRecords(preloadedRecords);
+        }
     }
 
     protected override void OnAppearing()
     {
         base.OnAppearing();
         RenderDetails();
+
+        if (!_recordsRequested)
+        {
+            _recordsRequested = true;
+            _ = LoadPublicRecordsAsync();
+        }
+    }
+
+    // ---------- NYC public records ----------
+
+    private async Task LoadPublicRecordsAsync()
+    {
+        PublicRecordsContainer.Children.Clear();
+        PublicRecordsContainer.Add(PublicRecordsHeader());
+        var loading = new HorizontalStackLayout { Spacing = 12 };
+        loading.Add(new ActivityIndicator { IsRunning = true, WidthRequest = 22, HeightRequest = 22, Color = RatingUi.Res("Primary") });
+        loading.Add(RatingUi.Muted("Checking NYC housing records… this can take a few seconds."));
+        PublicRecordsContainer.Add(loading);
+
+        try
+        {
+            var report = await NycPublicRecords.GetReportAsync(_property.PropertyAddress);
+            if (report is null)
+            {
+                PublicRecordsContainer.Children.Clear();
+                PublicRecordsContainer.Add(PublicRecordsHeader());
+                PublicRecordsContainer.Add(RatingUi.Muted(
+                    "We couldn't match this address to an NYC building. Public records are currently available for New York City addresses " +
+                    "that include a street number (e.g. \"89-14 Parsons Blvd, Queens\")."));
+                return;
+            }
+            RenderPublicRecords(report);
+        }
+        catch (Exception)
+        {
+            PublicRecordsContainer.Children.Clear();
+            PublicRecordsContainer.Add(PublicRecordsHeader());
+            PublicRecordsContainer.Add(RatingUi.Muted("Couldn't reach NYC Open Data. Check your internet connection."));
+            var retry = new Button { Text = "Try again", Style = RatingUi.Style("SecondaryButton"), HorizontalOptions = LayoutOptions.Start };
+            retry.Clicked += async (_, _) => await LoadPublicRecordsAsync();
+            PublicRecordsContainer.Add(retry);
+        }
+    }
+
+    private static View PublicRecordsHeader()
+    {
+        var stack = new VerticalStackLayout { Spacing = 2 };
+        stack.Add(new Label { Text = "🏛️  NYC public records", Style = RatingUi.Style("SectionTitle") });
+        stack.Add(RatingUi.Muted("Official HPD violations and 311 complaints for this building", 13));
+        return stack;
+    }
+
+    private void RenderPublicRecords(PublicRecordReport report)
+    {
+        var v = report.Violations;
+        PublicRecordsContainer.Children.Clear();
+        PublicRecordsContainer.Add(PublicRecordsHeader());
+
+        // Open violations by severity
+        var tiles = new Grid
+        {
+            ColumnDefinitions = [new(GridLength.Star), new(GridLength.Star), new(GridLength.Star), new(GridLength.Star)],
+            ColumnSpacing = 10
+        };
+        tiles.Add(StatTile(v.OpenC.ToString(), "Open: immediately hazardous", v.OpenC > 0 ? RatingUi.Poor : RatingUi.Good), 0);
+        tiles.Add(StatTile(v.OpenB.ToString(), "Open: hazardous", v.OpenB > 0 ? RatingUi.Okay : RatingUi.Good), 1);
+        tiles.Add(StatTile(v.OpenA.ToString(), "Open: non-hazardous", RatingUi.Res("MutedLight")), 2);
+        tiles.Add(StatTile(report.Total311.ToString(), "311 housing complaints (12 mo)", report.Total311 > 10 ? RatingUi.Okay : RatingUi.Res("MutedLight")), 3);
+        PublicRecordsContainer.Add(tiles);
+
+        PublicRecordsContainer.Add(RatingUi.Muted(
+            v.OpenTotal == 0 && v.LastThreeYears == 0
+                ? "✓ No HPD violations recorded in the last 3 years."
+                : $"{v.LastThreeYears} HPD violation{(v.LastThreeYears == 1 ? "" : "s")} issued in the last 3 years, {v.OpenTotal} still open.", 13));
+
+        // Top 311 complaint types
+        if (report.Complaints311.Count > 0)
+        {
+            PublicRecordsContainer.Add(new Label { Text = "Most common 311 complaints", FontSize = 13, FontFamily = "OpenSansSemibold" });
+            var chips = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap };
+            foreach (var c in report.Complaints311)
+            {
+                var text = new FormattedString();
+                text.Spans.Add(new Span { Text = $"{c.Type}  " });
+                text.Spans.Add(new Span { Text = c.Count.ToString(), FontFamily = "OpenSansSemibold" });
+                chips.Add(new Border
+                {
+                    StrokeThickness = 0,
+                    StrokeShape = new RoundRectangle { CornerRadius = 8 },
+                    Padding = new Thickness(10, 4),
+                    Margin = new Thickness(0, 0, 8, 6),
+                    Content = new Label { FormattedText = text, FontSize = 12 }
+                }.Themed(VisualElement.BackgroundColorProperty, "InputLight", "InputDark"));
+            }
+            PublicRecordsContainer.Add(chips);
+        }
+
+        // Most recent open violations
+        if (v.RecentOpen.Count > 0)
+        {
+            PublicRecordsContainer.Add(new Label { Text = "Latest open violations", FontSize = 13, FontFamily = "OpenSansSemibold" });
+            foreach (var item in v.RecentOpen)
+            {
+                var (color, name) = item.Class switch
+                {
+                    "C" => (RatingUi.Poor, "Class C · immediately hazardous"),
+                    "B" => (RatingUi.Okay, "Class B · hazardous"),
+                    _ => (RatingUi.Res("MutedLight"), "Class A · non-hazardous")
+                };
+                var row = new VerticalStackLayout { Spacing = 2 };
+                var meta = new HorizontalStackLayout { Spacing = 8 };
+                meta.Add(new Label { Text = name, FontSize = 12, FontFamily = "OpenSansSemibold", TextColor = color });
+                if (item.InspectionDate is { } d)
+                    meta.Add(RatingUi.Muted(d.ToString("MMM d, yyyy"), 12));
+                row.Add(meta);
+                row.Add(new Label { Text = item.Description, FontSize = 14, MaxLines = 3, LineBreakMode = LineBreakMode.TailTruncation });
+                PublicRecordsContainer.Add(row);
+            }
+        }
+
+        // Who is registered as owner / manager
+        if (report.Registration is { } reg)
+        {
+            var parts = new List<string>();
+            if (reg.Owner is not null) parts.Add($"Owner: {reg.Owner}");
+            if (reg.ManagingAgent is not null) parts.Add($"Managing agent: {reg.ManagingAgent}");
+            PublicRecordsContainer.Add(new Label { Text = "📋  Registered with HPD:  " + string.Join("   •   ", parts), FontSize = 13 });
+        }
+
+        PublicRecordsContainer.Add(RatingUi.Muted(
+            $"Matched to {report.Building.Label} (BBL {report.Building.Bbl}). Source: NYC HPD & 311 via NYC Open Data. " +
+            "Public records show reported problems, not tenant opinions.", 11));
+    }
+
+    private static View StatTile(string value, string caption, Color color)
+    {
+        var stack = new VerticalStackLayout { Spacing = 2 };
+        stack.Add(new Label { Text = value, FontSize = 26, FontFamily = "OpenSansSemibold", TextColor = color });
+        stack.Add(RatingUi.Muted(caption, 12));
+        return new Border
+        {
+            StrokeThickness = 0,
+            StrokeShape = new RoundRectangle { CornerRadius = 12 },
+            Padding = new Thickness(14, 10),
+            Content = stack
+        }.Themed(VisualElement.BackgroundColorProperty, "InputLight", "InputDark");
+    }
+
+    /// <summary>A building opened from a public-records lookup isn't saved until someone reviews it.</summary>
+    private LandlordProperty EnsureSaved()
+    {
+        if (PropertyStore.Properties.Contains(_property))
+            return _property;
+        _property = PropertyStore.FindByAddress(_property.PropertyAddress)
+                    ?? PropertyStore.AddProperty(_property.LandlordOrManager, _property.PropertyAddress);
+        return _property;
     }
 
     private void OnVerifiedOnlyClicked(object? sender, EventArgs e)
@@ -28,7 +191,7 @@ public partial class PropertyDetailPage : ContentPage
     private async void OnBackClicked(object? sender, EventArgs e) => await Navigation.PopAsync();
 
     private async void OnWriteReviewClicked(object? sender, EventArgs e) =>
-        await Navigation.PushAsync(new AddReviewPage(_property));
+        await Navigation.PushAsync(new AddReviewPage(EnsureSaved()));
 
     private void RenderDetails()
     {
@@ -94,7 +257,7 @@ public partial class PropertyDetailPage : ContentPage
                 "📝", "No reviews yet",
                 "Lived here? Your experience helps the next renter.",
                 "Write the first review",
-                () => Navigation.PushAsync(new AddReviewPage(_property))));
+                () => Navigation.PushAsync(new AddReviewPage(EnsureSaved()))));
             return;
         }
 

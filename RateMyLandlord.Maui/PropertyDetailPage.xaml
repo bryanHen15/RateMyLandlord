@@ -61,6 +61,11 @@
                     </VerticalStackLayout>
                 </Border>
 
+                <!-- NYC public records (HPD violations, 311, registration) -->
+                <Border Style="{StaticResource Card}">
+                    <VerticalStackLayout x:Name="PublicRecordsContainer" Spacing="14" />
+                </Border>
+
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="4,8,0,0">
                     <Label x:Name="ReviewsHeader" Grid.Column="0" Style="{StaticResource SectionTitle}" VerticalOptions="Center" />
                     <Button x:Name="VerifiedOnlyButton" Grid.Column="1" Text="✓  Verified only"
