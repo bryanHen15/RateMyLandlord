@@ -13,6 +13,11 @@ public record ViolationSummary(int OpenA, int OpenB, int OpenC, int LastThreeYea
     public int OpenTotal => OpenA + OpenB + OpenC;
 }
 
+public record OpenViolationCounts(int A, int B, int C)
+{
+    public int Total => A + B + C;
+}
+
 public record ComplaintCount(string Type, int Count);
 
 public record BuildingRegistration(string? Owner, string? ManagingAgent)
@@ -45,6 +50,11 @@ public static class NycPublicRecords
 
     private static readonly HttpClient Http = CreateClient();
     private static readonly Dictionary<string, Task<PublicRecordReport?>> Cache = new();
+    private static readonly Dictionary<string, Task<BuildingMatch?>> GeocodeCache = new();
+    private static readonly Dictionary<string, Task<OpenViolationCounts?>> SnapshotCache = new();
+
+    // Search results can show many cards at once; don't fire dozens of requests in parallel.
+    private static readonly SemaphoreSlim SnapshotThrottle = new(3);
 
     private static HttpClient CreateClient()
     {
@@ -54,22 +64,55 @@ public static class NycPublicRecords
     }
 
     /// <summary>Full report for an address. Returns null if it isn't a recognizable NYC building. Results are cached per session.</summary>
-    public static Task<PublicRecordReport?> GetReportAsync(string address)
+    public static Task<PublicRecordReport?> GetReportAsync(string address) =>
+        CachedAsync(Cache, address, () => LoadReportAsync(address));
+
+    /// <summary>
+    /// Cheap per-building check used on search cards: geocode + one grouped count of open HPD
+    /// violations (no 311 or registration). Null if the address isn't an NYC building. Cached per session.
+    /// </summary>
+    public static Task<OpenViolationCounts?> GetOpenViolationsAsync(string address) =>
+        CachedAsync(SnapshotCache, address, async () =>
+        {
+            await SnapshotThrottle.WaitAsync();
+            try
+            {
+                var building = await GeocodeCachedAsync(address);
+                if (building is null)
+                    return null;
+                var rows = await SoqlAsync("wvxf-dwi5",
+                    ("$select", "class, count(*) AS n"),
+                    ("$where", $"bbl='{building.Bbl}' AND violationstatus='Open'"),
+                    ("$group", "class"));
+                int Of(string cls) => rows.Where(r => Str(r, "class") == cls).Sum(r => Int(r, "n"));
+                return new OpenViolationCounts(Of("A"), Of("B"), Of("C"));
+            }
+            finally
+            {
+                SnapshotThrottle.Release();
+            }
+        });
+
+    private static Task<BuildingMatch?> GeocodeCachedAsync(string address) =>
+        CachedAsync(GeocodeCache, address, () => GeocodeAsync(address));
+
+    /// <summary>One in-flight/finished task per address; failed lookups are retried next time.</summary>
+    private static Task<T> CachedAsync<T>(Dictionary<string, Task<T>> cache, string address, Func<Task<T>> load)
     {
         var key = address.Trim().ToLowerInvariant();
-        lock (Cache)
+        lock (cache)
         {
-            if (Cache.TryGetValue(key, out var cached) && !cached.IsFaulted)
+            if (cache.TryGetValue(key, out var cached) && !cached.IsFaulted && !cached.IsCanceled)
                 return cached;
-            var task = LoadReportAsync(address);
-            Cache[key] = task;
+            var task = load();
+            cache[key] = task;
             return task;
         }
     }
 
     private static async Task<PublicRecordReport?> LoadReportAsync(string address)
     {
-        var building = await GeocodeAsync(address);
+        var building = await GeocodeCachedAsync(address);
         if (building is null)
             return null;
 

@@ -166,6 +166,75 @@ public partial class MainPage : ContentPage
         }
     }
 
+    /// <summary>
+    /// Small public-records line under each card, filled in when the (cached) lookup finishes:
+    ///   "⚠️ 71 immediately hazardous · 33 hazardous HPD violations open"   (red / amber)
+    ///   "17 minor HPD violations open"                                    (muted)
+    ///   "✓ No open HPD violations"                                        (green)
+    /// Non-NYC addresses and network errors just show nothing.
+    /// </summary>
+    private static View BuildViolationWarning(LandlordProperty prop)
+    {
+        var label = new Label { FontSize = 12, FontFamily = "OpenSansSemibold", VerticalOptions = LayoutOptions.Center };
+        var pill = new Border
+        {
+            StrokeThickness = 0,
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 8 },
+            Padding = new Thickness(10, 3),
+            Margin = new Thickness(0, 4, 0, 0),
+            HorizontalOptions = LayoutOptions.Start,
+            IsVisible = false,
+            Content = label
+        };
+
+        void Show(OpenViolationCounts? counts)
+        {
+            if (counts is null)
+                return;
+
+            if (counts.C > 0 || counts.B > 0)
+            {
+                var parts = new List<string>();
+                if (counts.C > 0) parts.Add($"{counts.C} immediately hazardous");
+                if (counts.B > 0) parts.Add($"{counts.B} hazardous");
+                label.Text = $"⚠️  {string.Join(" · ", parts)} HPD violation{(counts.B + counts.C == 1 ? "" : "s")} open";
+                var severe = counts.C > 0;
+                label.TextColor = severe ? RatingUi.Poor : RatingUi.Okay;
+                pill.Themed(VisualElement.BackgroundColorProperty,
+                    severe ? "PoorTintLight" : "OkayTintLight", severe ? "PoorTintDark" : "OkayTintDark");
+            }
+            else if (counts.A > 0)
+            {
+                label.Text = $"🏛️  {counts.A} minor HPD violation{(counts.A == 1 ? "" : "s")} open";
+                label.Themed(Label.TextColorProperty, "MutedLight", "MutedDark");
+                pill.Themed(VisualElement.BackgroundColorProperty, "InputLight", "InputDark");
+            }
+            else
+            {
+                label.Text = "✓  No open HPD violations";
+                label.TextColor = RatingUi.Good;
+                pill.Themed(VisualElement.BackgroundColorProperty, "GoodTintLight", "GoodTintDark");
+            }
+            pill.IsVisible = true;
+        }
+
+        var task = NycPublicRecords.GetOpenViolationsAsync(prop.PropertyAddress);
+        if (task.IsCompletedSuccessfully)
+        {
+            Show(task.Result); // cached: no flicker when re-rendering on each keystroke
+        }
+        else
+        {
+            _ = task.ContinueWith(t =>
+            {
+                if (t.IsCompletedSuccessfully)
+                    MainThread.BeginInvokeOnMainThread(() => Show(t.Result));
+            }, TaskScheduler.Default);
+        }
+
+        return pill;
+    }
+
     private View BuildCard(LandlordProperty prop)
     {
         var summary = prop.GetSummary();
@@ -202,6 +271,7 @@ public partial class MainPage : ContentPage
                 });
         }
         info.Add(ratingRow);
+        info.Add(BuildViolationWarning(prop));
 
         var grid = new Grid
         {
