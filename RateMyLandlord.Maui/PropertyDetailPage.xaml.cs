@@ -8,12 +8,18 @@ public partial class PropertyDetailPage : ContentPage
     private bool _verifiedOnly;
     private bool _recordsRequested;
     private RecordScope _scope = RecordScope.Lot;
+    private PublicRecordReport? _report;
 
     /// <param name="preloadedRecords">Report already fetched by a search lookup, so we don't fetch twice.</param>
     public PropertyDetailPage(LandlordProperty property, PublicRecordReport? preloadedRecords = null)
     {
         InitializeComponent();
         _property = property;
+
+        var landlordTap = new TapGestureRecognizer();
+        landlordTap.Tapped += async (_, _) => await OpenLandlordAsync(_property.LandlordOrManager);
+        LandlordLabel.GestureRecognizers.Add(landlordTap);
+
         if (preloadedRecords is not null)
         {
             _recordsRequested = true;
@@ -32,6 +38,17 @@ public partial class PropertyDetailPage : ContentPage
             _recordsRequested = true;
             _ = LoadPublicRecordsAsync();
         }
+    }
+
+    /// <summary>Open the landlord page, pre-selecting the HPD registration name if it's the same company.</summary>
+    private Task OpenLandlordAsync(string name)
+    {
+        var key = LandlordRecords.NormalizeName(name);
+        var registered = new[] { _report?.Registration?.ManagingAgent, _report?.Registration?.Owner }
+            .OfType<string>()
+            .Where(n => LandlordRecords.NormalizeName(n) == key)
+            .Select(n => n.ToUpperInvariant());
+        return Navigation.PushAsync(new LandlordPage(name, registered));
     }
 
     // ---------- NYC public records ----------
@@ -107,6 +124,7 @@ public partial class PropertyDetailPage : ContentPage
 
     private void RenderPublicRecords(PublicRecordReport report)
     {
+        _report = report;
         var v = report.Violations;
         // "Just this building" only differs from the lot view when the lot has several buildings.
         var buildingOnly = report.Scope == RecordScope.Building && report.BuildingsOnLot > 1;
@@ -186,10 +204,23 @@ public partial class PropertyDetailPage : ContentPage
         // Who is registered as owner / manager
         if (report.Registration is { } reg)
         {
-            var parts = new List<string>();
-            if (reg.Owner is not null) parts.Add($"Owner: {reg.Owner}");
-            if (reg.ManagingAgent is not null) parts.Add($"Managing agent: {reg.ManagingAgent}");
-            PublicRecordsContainer.Add(new Label { Text = "📋  Registered with HPD:  " + string.Join("   •   ", parts), FontSize = 13 });
+            // Each registered name links to that company's landlord page.
+            var row = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap, AlignItems = Microsoft.Maui.Layouts.FlexAlignItems.Center };
+            row.Add(new Label { Text = "📋  Registered with HPD:", FontSize = 13, Margin = new Thickness(0, 0, 10, 4) });
+            foreach (var (role, name) in new[] { ("Managing agent", reg.ManagingAgent), ("Owner", reg.Owner) })
+            {
+                if (name is null) continue;
+                var text = new FormattedString();
+                text.Spans.Add(new Span { Text = $"{role}: " });
+                text.Spans.Add(new Span { Text = $"{name}  ›", FontFamily = "OpenSansSemibold", TextDecorations = TextDecorations.Underline }
+                    .Themed(Span.TextColorProperty, "Primary", "PrimaryDark"));
+                var link = new Label { FormattedText = text, FontSize = 13, Margin = new Thickness(0, 0, 14, 4) };
+                var tap = new TapGestureRecognizer();
+                tap.Tapped += async (_, _) => await Navigation.PushAsync(new LandlordPage(name, [name.ToUpperInvariant()]));
+                link.GestureRecognizers.Add(tap);
+                row.Add(link);
+            }
+            PublicRecordsContainer.Add(row);
         }
 
         PublicRecordsContainer.Add(RatingUi.Muted(
@@ -235,7 +266,15 @@ public partial class PropertyDetailPage : ContentPage
     private void RenderDetails()
     {
         AddressLabel.Text = _property.PropertyAddress;
-        LandlordLabel.Text = $"🏢  Managed by {_property.LandlordOrManager}";
+        var landlord = new FormattedString();
+        landlord.Spans.Add(new Span { Text = "🏢  Managed by " });
+        landlord.Spans.Add(new Span
+        {
+            Text = $"{_property.LandlordOrManager}  ›",
+            FontFamily = "OpenSansSemibold",
+            TextDecorations = TextDecorations.Underline
+        });
+        LandlordLabel.FormattedText = landlord;
 
         RenderSummary();
         RenderReviews();

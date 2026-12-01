@@ -1,4 +1,4 @@
-﻿namespace RateMyLandlord.Maui;
+namespace RateMyLandlord.Maui;
 
 public partial class MainPage : ContentPage
 {
@@ -66,6 +66,26 @@ public partial class MainPage : ContentPage
 
         ResultsContainer.Children.Clear();
 
+        // Landlords whose name matches the search get their own chips above the property results.
+        var landlords = PropertyStore.SearchLandlords(query);
+        if (landlords.Count > 0)
+        {
+            var row = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap, AlignItems = Microsoft.Maui.Layouts.FlexAlignItems.Center };
+            row.Add(new Label { Text = "Landlords:", FontSize = 13, FontFamily = "OpenSansSemibold", Margin = new Thickness(0, 0, 10, 8) });
+            foreach (var (name, count) in landlords.Take(6))
+            {
+                var chip = new Button
+                {
+                    Text = $"🏢  {name}  ·  {count}  ›",
+                    Style = RatingUi.Style("SecondaryButton"),
+                    Margin = new Thickness(0, 0, 8, 8)
+                };
+                chip.Clicked += async (_, _) => await Navigation.PushAsync(new LandlordPage(name));
+                row.Add(chip);
+            }
+            ResultsContainer.Add(row);
+        }
+
         if (matches.Count == 0)
         {
             ResultsContainer.Add(BuildNoMatchesCard(query));
@@ -73,7 +93,7 @@ public partial class MainPage : ContentPage
         }
 
         foreach (var prop in matches)
-            ResultsContainer.Add(BuildCard(prop));
+            ResultsContainer.Add(PropertyCards.Build(prop, Navigation));
     }
 
     /// <summary>
@@ -88,7 +108,7 @@ public partial class MainPage : ContentPage
         stack.Add(new Label { Text = looksLikeAddress ? "🏛️" : "🔎", FontSize = 44, HorizontalOptions = LayoutOptions.Center });
         stack.Add(new Label
         {
-            Text = "No tenant reviews for this address yet",
+            Text = looksLikeAddress ? "No tenant reviews for this address yet" : $"Nothing on Rate My Landlord matches “{query}” yet",
             FontSize = 18,
             FontFamily = "OpenSansSemibold",
             HorizontalOptions = LayoutOptions.Center
@@ -97,7 +117,8 @@ public partial class MainPage : ContentPage
         {
             Text = looksLikeAddress
                 ? "We can still check official NYC records: HPD violations, 311 complaints, and who's registered as the owner."
-                : "Try searching a street address (e.g. \"1520 Sedgwick Ave, Bronx\") to see NYC public records, or add the property yourself.",
+                : "If it's a landlord or management company, we can look up the NYC buildings registered to it. " +
+                  "You can also search a street address (e.g. \"1520 Sedgwick Ave, Bronx\") or add the property yourself.",
             Style = RatingUi.Style("Muted"),
             HorizontalTextAlignment = TextAlignment.Center,
             HorizontalOptions = LayoutOptions.Center,
@@ -113,11 +134,18 @@ public partial class MainPage : ContentPage
             lookup.Clicked += async (_, _) => await LookUpPublicRecordsAsync(query, buttons, status);
             buttons.Add(lookup);
         }
+        else if (query.Length >= 3)
+        {
+            // Not an address: maybe it's a management company. Their NYC portfolio might still exist.
+            var landlord = new Button { Text = $"🏢  Look up landlord “{query}”", Style = RatingUi.Style("PrimaryButton") };
+            landlord.Clicked += async (_, _) => await Navigation.PushAsync(new LandlordPage(query));
+            buttons.Add(landlord);
+        }
 
         var add = new Button
         {
             Text = "+ Add this property",
-            Style = RatingUi.Style(looksLikeAddress ? "SecondaryButton" : "PrimaryButton")
+            Style = RatingUi.Style(looksLikeAddress || query.Length >= 3 ? "SecondaryButton" : "PrimaryButton")
         };
         add.Clicked += async (_, _) =>
         {
@@ -166,140 +194,4 @@ public partial class MainPage : ContentPage
         }
     }
 
-    /// <summary>
-    /// Small public-records line under each card, filled in when the (cached) lookup finishes:
-    ///   "⚠️ 71 immediately hazardous · 33 hazardous HPD violations open"   (red / amber)
-    ///   "17 minor HPD violations open"                                    (muted)
-    ///   "✓ No open HPD violations"                                        (green)
-    /// Non-NYC addresses and network errors just show nothing.
-    /// </summary>
-    private static View BuildViolationWarning(LandlordProperty prop)
-    {
-        var label = new Label { FontSize = 12, FontFamily = "OpenSansSemibold", VerticalOptions = LayoutOptions.Center };
-        var pill = new Border
-        {
-            StrokeThickness = 0,
-            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 8 },
-            Padding = new Thickness(10, 3),
-            Margin = new Thickness(0, 4, 0, 0),
-            HorizontalOptions = LayoutOptions.Start,
-            IsVisible = false,
-            Content = label
-        };
-
-        void Show(OpenViolationCounts? counts)
-        {
-            if (counts is null)
-                return;
-
-            if (counts.C > 0 || counts.B > 0)
-            {
-                var parts = new List<string>();
-                if (counts.C > 0) parts.Add($"{counts.C} immediately hazardous");
-                if (counts.B > 0) parts.Add($"{counts.B} hazardous");
-                label.Text = $"⚠️  {string.Join(" · ", parts)} HPD violation{(counts.B + counts.C == 1 ? "" : "s")} open";
-                var severe = counts.C > 0;
-                label.TextColor = severe ? RatingUi.Poor : RatingUi.Okay;
-                pill.Themed(VisualElement.BackgroundColorProperty,
-                    severe ? "PoorTintLight" : "OkayTintLight", severe ? "PoorTintDark" : "OkayTintDark");
-            }
-            else if (counts.A > 0)
-            {
-                label.Text = $"🏛️  {counts.A} minor HPD violation{(counts.A == 1 ? "" : "s")} open";
-                label.Themed(Label.TextColorProperty, "MutedLight", "MutedDark");
-                pill.Themed(VisualElement.BackgroundColorProperty, "InputLight", "InputDark");
-            }
-            else
-            {
-                label.Text = "✓  No open HPD violations";
-                label.TextColor = RatingUi.Good;
-                pill.Themed(VisualElement.BackgroundColorProperty, "GoodTintLight", "GoodTintDark");
-            }
-            pill.IsVisible = true;
-        }
-
-        var task = NycPublicRecords.GetOpenViolationsAsync(prop.PropertyAddress);
-        if (task.IsCompletedSuccessfully)
-        {
-            Show(task.Result); // cached: no flicker when re-rendering on each keystroke
-        }
-        else
-        {
-            _ = task.ContinueWith(t =>
-            {
-                if (t.IsCompletedSuccessfully)
-                    MainThread.BeginInvokeOnMainThread(() => Show(t.Result));
-            }, TaskScheduler.Default);
-        }
-
-        return pill;
-    }
-
-    private View BuildCard(LandlordProperty prop)
-    {
-        var summary = prop.GetSummary();
-
-        var info = new VerticalStackLayout { Spacing = 4, VerticalOptions = LayoutOptions.Center };
-        info.Add(new Label { Text = prop.PropertyAddress, FontSize = 17, FontFamily = "OpenSansSemibold", LineBreakMode = LineBreakMode.TailTruncation });
-        info.Add(RatingUi.Muted($"🏢  {prop.LandlordOrManager}"));
-
-        var ratingRow = new HorizontalStackLayout { Spacing = 8 };
-        if (summary.ReviewCount == 0)
-        {
-            ratingRow.Add(RatingUi.Muted("No reviews yet. Be the first!", 13));
-        }
-        else
-        {
-            ratingRow.Add(RatingUi.StarsLabel(summary.OverallAverage, 15));
-            ratingRow.Add(new Label
-            {
-                Text = RatingUi.Verdict(summary.OverallAverage),
-                FontSize = 13,
-                FontFamily = "OpenSansSemibold",
-                TextColor = RatingUi.ColorFor(summary.OverallAverage),
-                VerticalOptions = LayoutOptions.Center
-            });
-            ratingRow.Add(RatingUi.Muted($"•  {RatingUi.Plural(summary.ReviewCount, "review")}", 13));
-            if (summary.VerifiedCount > 0)
-                ratingRow.Add(new Label
-                {
-                    Text = $"✓ {summary.VerifiedCount} verified",
-                    FontSize = 13,
-                    FontFamily = "OpenSansSemibold",
-                    TextColor = RatingUi.Good,
-                    VerticalOptions = LayoutOptions.Center
-                });
-        }
-        info.Add(ratingRow);
-        info.Add(BuildViolationWarning(prop));
-
-        var grid = new Grid
-        {
-            ColumnDefinitions =
-            [
-                new ColumnDefinition(GridLength.Auto),
-                new ColumnDefinition(GridLength.Star),
-                new ColumnDefinition(GridLength.Auto)
-            ],
-            ColumnSpacing = 18
-        };
-        grid.Add(RatingUi.Badge(summary.OverallAverage, 58), 0);
-        grid.Add(info, 1);
-        grid.Add(new Label { Text = "›", FontSize = 30, VerticalOptions = LayoutOptions.Center }
-            .Themed(Label.TextColorProperty, "MutedLight", "MutedDark"), 2);
-
-        var card = RatingUi.Card(grid, new Thickness(18, 16));
-
-        var tap = new TapGestureRecognizer();
-        tap.Tapped += async (_, _) => await Navigation.PushAsync(new PropertyDetailPage(prop));
-        card.GestureRecognizers.Add(tap);
-
-        // Highlight on hover (desktop) so the card feels clickable.
-        var hover = new PointerGestureRecognizer();
-        hover.PointerEntered += (_, _) => card.ThemedBrush(Border.StrokeProperty, "Primary", "PrimaryDark");
-        hover.PointerExited += (_, _) => card.ThemedBrush(Border.StrokeProperty, "BorderLight", "BorderDark");
-        card.GestureRecognizers.Add(hover);
-
-        return card;
-    }
 }

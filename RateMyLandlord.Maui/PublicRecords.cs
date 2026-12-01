@@ -317,7 +317,7 @@ public static class NycPublicRecords
 
     // ---------- helpers ----------
 
-    private static async Task<List<JsonElement>> SoqlAsync(string dataset, params (string Key, string Value)[] query)
+    internal static async Task<List<JsonElement>> SoqlAsync(string dataset, params (string Key, string Value)[] query)
     {
         var qs = string.Join("&", query.Select(q => $"{q.Key}={Uri.EscapeDataString(q.Value)}"));
         using var doc = await GetJsonAsync($"{OpenDataUrl}/{dataset}.json?{qs}");
@@ -332,12 +332,12 @@ public static class NycPublicRecords
         return await JsonDocument.ParseAsync(stream);
     }
 
-    private static string? Str(JsonElement e, string name) =>
+    internal static string? Str(JsonElement e, string name) =>
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) ? v.ToString() : null;
 
-    private static int Int(JsonElement e, string name) => int.TryParse(Str(e, name), out var n) ? n : 0;
+    internal static int Int(JsonElement e, string name) => int.TryParse(Str(e, name), out var n) ? n : 0;
 
-    private static string ToTitle(string s) =>
+    internal static string ToTitle(string s) =>
         CultureInfo.InvariantCulture.TextInfo.ToTitleCase(s.Trim().ToLowerInvariant());
 
     private static string ToSentence(string s)

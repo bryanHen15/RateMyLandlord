@@ -52,6 +52,24 @@ public static class PropertyStore
             .ToList();
     }
 
+    /// <summary>Properties whose landlord matches any of the names (ignores case and punctuation).</summary>
+    public static List<LandlordProperty> PropertiesByLandlord(IEnumerable<string> names)
+    {
+        var keys = names.Select(Normalize).Where(k => k.Length > 0).ToHashSet();
+        return Properties.Where(p => keys.Contains(Normalize(p.LandlordOrManager))).ToList();
+    }
+
+    /// <summary>Distinct landlord names (as first entered) whose name contains the query.</summary>
+    public static List<(string Name, int Properties)> SearchLandlords(string query) =>
+        string.IsNullOrWhiteSpace(query)
+            ? []
+            : Properties
+                .Where(p => p.LandlordOrManager.Contains(query.Trim(), StringComparison.OrdinalIgnoreCase))
+                .GroupBy(p => Normalize(p.LandlordOrManager))
+                .Select(g => (g.First().LandlordOrManager, g.Count()))
+                .OrderByDescending(x => x.Item2)
+                .ToList();
+
     public static IEnumerable<LandlordProperty> Search(string? query)
     {
         var q = query?.Trim() ?? "";
