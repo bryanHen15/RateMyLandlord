@@ -24,7 +24,29 @@
                                 Clicked="OnBackClicked" />
                         <Label Text="PROPERTY" FontSize="12" FontFamily="OpenSansSemibold" TextColor="White" Opacity="0.75" CharacterSpacing="2" />
                         <Label x:Name="AddressLabel" Style="{StaticResource PageTitle}" TextColor="White" />
-                        <Label x:Name="LandlordLabel" FontSize="15" TextColor="White" Opacity="0.9" />
+                        <!-- Landlord "button": tap to open the landlord page -->
+                        <Border x:Name="LandlordPill"
+                                BackgroundColor="#26FFFFFF"
+                                Stroke="#66FFFFFF"
+                                StrokeThickness="1"
+                                StrokeShape="RoundRectangle 14"
+                                Padding="14,8"
+                                Margin="0,4,0,0"
+                                HorizontalOptions="Start">
+                            <Grid ColumnDefinitions="Auto,Auto,Auto" ColumnSpacing="12">
+                                <Label Grid.Column="0" Text="🏢" FontSize="20" VerticalOptions="Center" />
+                                <VerticalStackLayout Grid.Column="1" Spacing="0" VerticalOptions="Center">
+                                    <Label Text="MANAGED BY" FontSize="10" FontFamily="OpenSansSemibold" TextColor="White"
+                                           Opacity="0.75" CharacterSpacing="1" />
+                                    <Label x:Name="LandlordLabel" FontSize="15" FontFamily="OpenSansSemibold" TextColor="White" />
+                                </VerticalStackLayout>
+                                <Border Grid.Column="2" BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 10"
+                                        Padding="10,4" VerticalOptions="Center">
+                                    <Label Text="View landlord  ›" FontSize="12" FontFamily="OpenSansSemibold"
+                                           TextColor="{StaticResource Primary}" />
+                                </Border>
+                            </Grid>
+                        </Border>
                     </VerticalStackLayout>
 
                     <Border Grid.Column="1" BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 18"
@@ -59,6 +81,27 @@
                         </Grid>
                         <VerticalStackLayout x:Name="BreakdownContainer" Spacing="12" />
                     </VerticalStackLayout>
+                </Border>
+
+                <!-- About the landlord -->
+                <Border x:Name="LandlordCard" Style="{StaticResource Card}">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
+                        <Border Grid.Column="0" WidthRequest="56" HeightRequest="56" StrokeThickness="0"
+                                StrokeShape="RoundRectangle 16" Background="{StaticResource HeroBrush}" VerticalOptions="Center">
+                            <Label x:Name="LandlordInitialsLabel" TextColor="White" FontSize="20" FontFamily="OpenSansSemibold"
+                                   HorizontalOptions="Center" VerticalOptions="Center" />
+                        </Border>
+                        <VerticalStackLayout Grid.Column="1" Spacing="3" VerticalOptions="Center">
+                            <Label Text="LANDLORD" Style="{StaticResource FieldLabel}" CharacterSpacing="1" FontSize="11" />
+                            <Label x:Name="LandlordCardName" FontSize="18" FontFamily="OpenSansSemibold" />
+                            <Label x:Name="LandlordCardSummary" Style="{StaticResource Muted}" FontSize="13" />
+                        </VerticalStackLayout>
+                        <Button Grid.Column="2"
+                                Text="View landlord  ›"
+                                Style="{StaticResource PrimaryButton}"
+                                VerticalOptions="Center"
+                                Clicked="OnViewLandlordClicked" />
+                    </Grid>
                 </Border>
 
                 <!-- NYC public records (HPD violations, 311, registration) -->

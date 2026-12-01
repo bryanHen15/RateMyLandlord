@@ -16,9 +16,15 @@ public partial class PropertyDetailPage : ContentPage
         InitializeComponent();
         _property = property;
 
+        // Header pill acts as a button: tap opens the landlord page, hover brightens it.
         var landlordTap = new TapGestureRecognizer();
         landlordTap.Tapped += async (_, _) => await OpenLandlordAsync(_property.LandlordOrManager);
-        LandlordLabel.GestureRecognizers.Add(landlordTap);
+        LandlordPill.GestureRecognizers.Add(landlordTap);
+        var hover = new PointerGestureRecognizer();
+        hover.PointerEntered += (_, _) => LandlordPill.BackgroundColor = Color.FromArgb("#40FFFFFF");
+        hover.PointerExited += (_, _) => LandlordPill.BackgroundColor = Color.FromArgb("#26FFFFFF");
+        LandlordPill.GestureRecognizers.Add(hover);
+        SemanticProperties.SetDescription(LandlordPill, "View landlord");
 
         if (preloadedRecords is not null)
         {
@@ -38,6 +44,43 @@ public partial class PropertyDetailPage : ContentPage
             _recordsRequested = true;
             _ = LoadPublicRecordsAsync();
         }
+    }
+
+    private async void OnViewLandlordClicked(object? sender, EventArgs e) =>
+        await OpenLandlordAsync(_property.LandlordOrManager);
+
+    /// <summary>Placeholder used when a building was looked up but HPD has no registered landlord.</summary>
+    private bool HasKnownLandlord =>
+        !string.IsNullOrWhiteSpace(_property.LandlordOrManager) &&
+        !_property.LandlordOrManager.Equals("Landlord not registered", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>"About the landlord" card: initials, name, and how they rate across all their properties in the app.</summary>
+    private void RenderLandlordCard()
+    {
+        LandlordPill.IsVisible = LandlordCard.IsVisible = HasKnownLandlord;
+        if (!HasKnownLandlord)
+            return;
+
+        var name = _property.LandlordOrManager;
+        LandlordLabel.Text = name;
+        LandlordCardName.Text = name;
+
+        var words = LandlordRecords.NormalizeName(name).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        LandlordInitialsLabel.Text = string.Concat(words.Where(w => char.IsLetter(w[0])).Take(2).Select(w => w[0]));
+
+        var theirs = PropertyStore.PropertiesByLandlord([name]);
+        if (!theirs.Contains(_property))
+            theirs.Add(_property);
+        var combined = new LandlordProperty(name, "") { Reviews = theirs.SelectMany(p => p.Reviews).ToList() }.GetSummary();
+        var others = theirs.Count - 1;
+
+        LandlordCardSummary.Text = combined.ReviewCount == 0
+            ? others == 0
+                ? "No tenant reviews yet. See their other NYC buildings and violation history."
+                : $"{others} other propert{(others == 1 ? "y" : "ies")} on Rate My Landlord · no reviews yet"
+            : $"★ {RatingUi.Format(combined.OverallAverage)} {RatingUi.Verdict(combined.OverallAverage).ToLowerInvariant()} across " +
+              $"{RatingUi.Plural(combined.ReviewCount, "review")}" +
+              (others > 0 ? $" at {theirs.Count} properties" : "") + " · see all their buildings";
     }
 
     /// <summary>Open the landlord page, pre-selecting the HPD registration name if it's the same company.</summary>
@@ -266,15 +309,7 @@ public partial class PropertyDetailPage : ContentPage
     private void RenderDetails()
     {
         AddressLabel.Text = _property.PropertyAddress;
-        var landlord = new FormattedString();
-        landlord.Spans.Add(new Span { Text = "🏢  Managed by " });
-        landlord.Spans.Add(new Span
-        {
-            Text = $"{_property.LandlordOrManager}  ›",
-            FontFamily = "OpenSansSemibold",
-            TextDecorations = TextDecorations.Underline
-        });
-        LandlordLabel.FormattedText = landlord;
+        RenderLandlordCard();
 
         RenderSummary();
         RenderReviews();
