@@ -36,6 +36,14 @@ public static class PropertyStore
         return updated;
     }
 
+    public static void DeleteReview(LandlordProperty property, TenantReview review)
+    {
+        // TODO(backend): only the review's author (or a moderator) may delete it.
+        if (property.Reviews.RemoveAll(r => ReferenceEquals(r, review)) == 0)
+            throw new InvalidOperationException("Review not found on this property.");
+        Save();
+    }
+
     /// <summary>Finds an existing property with the same address (ignores case, punctuation and extra spaces).</summary>
     public static LandlordProperty? FindByAddress(string propertyAddress)
     {
@@ -131,7 +139,9 @@ public record TenantReview(
     string TenancyStatus = "Unspecified",
     DateTime? SubmittedOn = null,
     VerificationStatus Verification = VerificationStatus.None,
-    string? ProofType = null)
+    string? ProofType = null,
+    IReadOnlyList<string>? Tags = null,
+    bool? WouldRentAgain = null)
 {
     [JsonIgnore]
     public double OverallScore => (Maintenance + Communication + Habitability + LeaseFairness) / 4.0;
@@ -151,7 +161,9 @@ public record RatingSummary(
     double CommunicationAvg,
     double HabitabilityAvg,
     double LeaseFairnessAvg,
-    int VerifiedCount = 0);
+    int VerifiedCount = 0,
+    double? WouldRentAgainShare = null,
+    IReadOnlyList<(string Tag, int Count)>? TopTags = null);
 
 public class LandlordProperty(string landlordOrManager, string propertyAddress)
 {
@@ -170,6 +182,19 @@ public class LandlordProperty(string landlordOrManager, string propertyAddress)
         var totalWeight = Reviews.Sum(r => r.Weight);
         double WeightedAvg(Func<TenantReview, double> pick) => Reviews.Sum(r => pick(r) * r.Weight) / totalWeight;
 
+        // "Would rent again" is a plain share of the reviewers who answered (older reviews didn't ask).
+        var answered = Reviews.Where(r => r.WouldRentAgain is not null).ToList();
+        double? rentAgain = answered.Count == 0 ? null : answered.Count(r => r.WouldRentAgain == true) / (double)answered.Count;
+
+        var topTags = Reviews
+            .SelectMany(r => (r.Tags ?? []).Distinct())
+            .GroupBy(t => t)
+            .Select(g => (Tag: g.Key, Count: g.Count()))
+            .OrderByDescending(t => t.Count)
+            .ThenBy(t => t.Tag, StringComparer.Ordinal)
+            .Take(6)
+            .ToList();
+
         return new RatingSummary(
             Reviews.Count,
             WeightedAvg(r => r.OverallScore),
@@ -177,6 +202,26 @@ public class LandlordProperty(string landlordOrManager, string propertyAddress)
             WeightedAvg(r => r.Communication),
             WeightedAvg(r => r.Habitability),
             WeightedAvg(r => r.LeaseFairness),
-            Reviews.Count(r => r.IsVerified));
+            Reviews.Count(r => r.IsVerified),
+            rentAgain,
+            topTags);
     }
+}
+
+/// <summary>Quick tags renters can add to a review, so the common stories are easy to scan.</summary>
+public static class ReviewTags
+{
+    public static readonly string[] Positive =
+    [
+        "Quick repairs", "Responsive landlord", "Deposit returned", "Good heat & hot water",
+        "Fair rent increases", "Safe building", "Quiet building", "Clean common areas"
+    ];
+
+    public static readonly string[] Negative =
+    [
+        "Slow repairs", "Pests", "Heat or hot water problems", "Mold or leaks",
+        "Deposit withheld", "Hidden fees", "Big rent increases", "Harassment", "Noisy building"
+    ];
+
+    public static bool IsNegative(string tag) => Negative.Contains(tag);
 }

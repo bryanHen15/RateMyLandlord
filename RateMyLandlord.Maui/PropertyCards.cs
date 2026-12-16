@@ -28,7 +28,7 @@ public static class PropertyCards
         if (showLandlord)
             info.Add(RatingUi.Muted($"🏢  {prop.LandlordOrManager}"));
 
-        var ratingRow = new HorizontalStackLayout { Spacing = 8 };
+        var ratingRow = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap, AlignItems = Microsoft.Maui.Layouts.FlexAlignItems.Center };
         if (summary.ReviewCount == 0)
         {
             ratingRow.Add(RatingUi.Muted("No reviews yet. Be the first!", 13));
@@ -45,6 +45,8 @@ public static class PropertyCards
                 VerticalOptions = LayoutOptions.Center
             });
             ratingRow.Add(RatingUi.Muted($"•  {RatingUi.Plural(summary.ReviewCount, "review")}", 13));
+            if (summary.WouldRentAgainShare is { } share)
+                ratingRow.Add(RatingUi.Muted($"•  {share:P0} would rent again", 13));
             if (summary.VerifiedCount > 0)
                 ratingRow.Add(new Label
                 {
@@ -55,6 +57,9 @@ public static class PropertyCards
                     VerticalOptions = LayoutOptions.Center
                 });
         }
+        // Wraps on narrow phones instead of running off the card.
+        foreach (var part in ratingRow.Children.OfType<View>())
+            part.Margin = new Thickness(0, 0, 8, 2);
         info.Add(ratingRow);
         info.Add(ViolationWarning(prop));
 

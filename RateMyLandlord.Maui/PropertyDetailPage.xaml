@@ -12,16 +12,25 @@
             <Border Style="{StaticResource Hero}">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20" MaximumWidthRequest="900">
                     <VerticalStackLayout Grid.Column="0" Spacing="8" VerticalOptions="Center">
-                        <Button Text="‹  Back"
-                                FontSize="14"
-                                Padding="12,4"
-                                MinimumHeightRequest="32"
-                                CornerRadius="16"
-                                HorizontalOptions="Start"
-                                BackgroundColor="#33FFFFFF"
-                                TextColor="White"
-                                Margin="0,0,0,8"
-                                Clicked="OnBackClicked" />
+                        <HorizontalStackLayout Spacing="8" Margin="0,0,0,8">
+                            <Button Text="‹  Back"
+                                    FontSize="14"
+                                    Padding="12,4"
+                                    MinimumHeightRequest="32"
+                                    CornerRadius="16"
+                                    BackgroundColor="#33FFFFFF"
+                                    TextColor="White"
+                                    Clicked="OnBackClicked" />
+                            <Button Text="↗  Share"
+                                    FontSize="14"
+                                    Padding="12,4"
+                                    MinimumHeightRequest="32"
+                                    CornerRadius="16"
+                                    BackgroundColor="#33FFFFFF"
+                                    TextColor="White"
+                                    SemanticProperties.Description="Share this building"
+                                    Clicked="OnShareClicked" />
+                        </HorizontalStackLayout>
                         <Label Text="PROPERTY" FontSize="12" FontFamily="OpenSansSemibold" TextColor="White" Opacity="0.75" CharacterSpacing="2" />
                         <Label x:Name="AddressLabel" Style="{StaticResource PageTitle}" TextColor="White" />
                         <!-- Landlord "button": tap to open the landlord page -->

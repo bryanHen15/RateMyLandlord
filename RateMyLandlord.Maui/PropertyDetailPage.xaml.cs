@@ -134,7 +134,7 @@ public partial class PropertyDetailPage : ContentPage
     {
         var stack = new VerticalStackLayout { Spacing = 2 };
         stack.Add(new Label { Text = "🏛️  NYC public records", Style = RatingUi.Style("SectionTitle") });
-        stack.Add(RatingUi.Muted("Official HPD violations and 311 complaints for this building", 13));
+        stack.Add(RatingUi.Muted("Official HPD violations, 311 complaints, evictions, lawsuits and bedbug reports", 13));
         return stack;
     }
 
@@ -178,17 +178,24 @@ public partial class PropertyDetailPage : ContentPage
             PublicRecordsContainer.Add(ScopeToggle(report));
 
         // Open violations by severity
-        var tiles = new Grid
+        // Wraps to two rows on phones instead of squeezing four tiles across.
+        var tiles = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap, Margin = new Thickness(0, 0, -10, -10) };
+        foreach (var tile in new[]
+                 {
+                     StatTile(v.OpenC.ToString(), "Open: immediately hazardous", v.OpenC > 0 ? RatingUi.Poor : RatingUi.Good),
+                     StatTile(v.OpenB.ToString(), "Open: hazardous", v.OpenB > 0 ? RatingUi.Okay : RatingUi.Good),
+                     StatTile(v.OpenA.ToString(), "Open: non-hazardous", RatingUi.Res("MutedLight")),
+                     StatTile(report.Total311.ToString(),
+                         buildingOnly ? "311 housing complaints (12 mo, whole lot)" : "311 housing complaints (12 mo)",
+                         report.Total311 > 10 ? RatingUi.Okay : RatingUi.Res("MutedLight"))
+                 })
         {
-            ColumnDefinitions = [new(GridLength.Star), new(GridLength.Star), new(GridLength.Star), new(GridLength.Star)],
-            ColumnSpacing = 10
-        };
-        tiles.Add(StatTile(v.OpenC.ToString(), "Open: immediately hazardous", v.OpenC > 0 ? RatingUi.Poor : RatingUi.Good), 0);
-        tiles.Add(StatTile(v.OpenB.ToString(), "Open: hazardous", v.OpenB > 0 ? RatingUi.Okay : RatingUi.Good), 1);
-        tiles.Add(StatTile(v.OpenA.ToString(), "Open: non-hazardous", RatingUi.Res("MutedLight")), 2);
-        tiles.Add(StatTile(report.Total311.ToString(),
-            buildingOnly ? "311 housing complaints (12 mo, whole lot)" : "311 housing complaints (12 mo)",
-            report.Total311 > 10 ? RatingUi.Okay : RatingUi.Res("MutedLight")), 3);
+            tile.Margin = new Thickness(0, 0, 10, 10);
+            tile.MinimumWidthRequest = 140;
+            FlexLayout.SetGrow(tile, 1);
+            FlexLayout.SetBasis(tile, new Microsoft.Maui.Layouts.FlexBasis(0.22f, true));
+            tiles.Add(tile);
+        }
         PublicRecordsContainer.Add(tiles);
 
         var where = report.BuildingsOnLot <= 1 ? "" : buildingOnly ? "In this building: " : "Across the whole lot: ";
@@ -198,6 +205,9 @@ public partial class PropertyDetailPage : ContentPage
                 : $"{where}{v.LastThreeYears} HPD violation{(v.LastThreeYears == 1 ? "" : "s")} issued in the last 3 years, {v.OpenTotal} still open.", 13));
         if (buildingOnly)
             PublicRecordsContainer.Add(RatingUi.Muted("311 doesn't record individual buildings, so complaints still cover the whole lot.", 12));
+
+        if (report.RedFlags is { } flags)
+            PublicRecordsContainer.Add(RedFlagsSection(flags, report.BuildingsOnLot > 1));
 
         // Top 311 complaint types
         if (report.Complaints311.Count > 0)
@@ -267,8 +277,59 @@ public partial class PropertyDetailPage : ContentPage
         }
 
         PublicRecordsContainer.Add(RatingUi.Muted(
-            $"Matched to {report.Building.Label} (BBL {report.Building.Bbl}, BIN {report.Building.Bin}). Source: NYC HPD & 311 via NYC Open Data. " +
+            $"Matched to {report.Building.Label} (BBL {report.Building.Bbl}, BIN {report.Building.Bin}). " +
+            "Sources: NYC HPD, 311, Department of Investigation (marshal evictions) via NYC Open Data. " +
             "Public records show reported problems, not tenant opinions.", 11));
+    }
+
+    /// <summary>Evictions, HPD lawsuits, harassment findings and bedbugs: what renters ask about before signing.</summary>
+    private static View RedFlagsSection(TenantRedFlags f, bool lotWide)
+    {
+        var stack = new VerticalStackLayout { Spacing = 6 };
+        stack.Add(new Label { Text = "Red flags to check", FontSize = 13, FontFamily = "OpenSansSemibold" });
+
+        void Row(string emoji, string text, Color color)
+        {
+            var row = new Grid { ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star)], ColumnSpacing = 10 };
+            row.Add(new Label { Text = emoji, FontSize = 15 }, 0);
+            row.Add(new Label { Text = text, FontSize = 14, TextColor = color }, 1);
+            stack.Add(row);
+        }
+
+        var neutral = RatingUi.Res("MutedLight");
+
+        if (f.HarassmentFinding)
+            Row("⚖️", "HPD has won a tenant harassment finding against this building's owner in housing court.", RatingUi.Poor);
+
+        if (f.OpenLitigations > 0)
+            Row("⚖️", $"{RatingUi.Plural(f.OpenLitigations, "open HPD housing court case")} " +
+                      $"({f.Litigations3Years} opened in the last 3 years).", RatingUi.Okay);
+        else if (f.Litigations3Years > 0)
+            Row("⚖️", $"{RatingUi.Plural(f.Litigations3Years, "HPD housing court case")} in the last 3 years, none open now.", neutral);
+        else
+            Row("✓", "No HPD housing court cases in the last 3 years.", RatingUi.Good);
+
+        if (f.HasEvictions)
+            Row("🚪", $"{RatingUi.Plural(f.Evictions3Years, "residential eviction")} carried out by city marshals in the last 3 years" +
+                      (f.LastEviction is { } last ? $", most recently {last:MMM yyyy}." : "."),
+                f.Evictions3Years >= 3 ? RatingUi.Poor : RatingUi.Okay);
+        else
+            Row("✓", "No marshal evictions in the last 3 years.", RatingUi.Good);
+
+        if (f.BedbugFiledOn is { } filed)
+        {
+            var when = filed.ToString("MMM yyyy");
+            if (f.HasBedbugs)
+                Row("🐛", $"Bedbugs: the owner reported {f.BedbugInfestedUnits} infested " +
+                          $"unit{(f.BedbugInfestedUnits == 1 ? "" : "s")}" +
+                          (f.BedbugTotalUnits is { } units ? $" of {units}" : "") + $" in the annual filing ({when}).", RatingUi.Okay);
+            else
+                Row("✓", $"No bedbug infestations in the owner's latest annual filing ({when}).", RatingUi.Good);
+        }
+
+        if (lotWide)
+            stack.Add(RatingUi.Muted("These records cover the whole tax lot.", 12));
+        return stack;
     }
 
     private static View StatTile(string value, string caption, Color color)
@@ -302,6 +363,23 @@ public partial class PropertyDetailPage : ContentPage
     }
 
     private async void OnBackClicked(object? sender, EventArgs e) => await Navigation.PopAsync();
+
+    /// <summary>Renters find apartments together: sharing a building's snapshot is the app's main way to spread.</summary>
+    private async void OnShareClicked(object? sender, EventArgs e)
+    {
+        try
+        {
+            await Share.Default.RequestAsync(new ShareTextRequest
+            {
+                Title = $"Rate My Landlord: {_property.PropertyAddress}",
+                Text = ShareText.ForBuilding(_property, _report)
+            });
+        }
+        catch (Exception)
+        {
+            await DisplayAlertAsync("Couldn't share", "Sharing isn't available on this device right now.", "OK");
+        }
+    }
 
     private async void OnWriteReviewClicked(object? sender, EventArgs e) =>
         await Navigation.PushAsync(new AddReviewPage(EnsureSaved()));
@@ -344,6 +422,8 @@ public partial class PropertyDetailPage : ContentPage
             : $"Based on {string.Join(" and ", parts)} tenant{(current + former == 1 ? "" : "s")}" +
               (current + former < summary.ReviewCount ? $" (+{summary.ReviewCount - current - former} more)" : "");
 
+        if (summary.WouldRentAgainShare is { } share)
+            TenancyMixLabel.Text += $"\n{(share >= 0.5 ? "👍" : "👎")} {share:P0} would rent here again";
         if (summary.VerifiedCount > 0)
             TenancyMixLabel.Text += $"\n✓ {summary.VerifiedCount} of {summary.ReviewCount} from verified tenants, which count double";
 
@@ -351,6 +431,15 @@ public partial class PropertyDetailPage : ContentPage
         BreakdownContainer.Add(RatingUi.CategoryBar("💬  Communication", summary.CommunicationAvg));
         BreakdownContainer.Add(RatingUi.CategoryBar("🏠  Habitability", summary.HabitabilityAvg));
         BreakdownContainer.Add(RatingUi.CategoryBar("📄  Lease fairness", summary.LeaseFairnessAvg));
+
+        if (summary.TopTags is { Count: > 0 } tags)
+        {
+            BreakdownContainer.Add(new Label { Text = "What renters mention most", FontSize = 13, FontFamily = "OpenSansSemibold", Margin = new Thickness(0, 6, 0, 0) });
+            var row = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap };
+            foreach (var (tag, count) in tags)
+                row.Add(TagChip(count > 1 ? $"{tag}  ·  {count}" : tag, ReviewTags.IsNegative(tag)));
+            BreakdownContainer.Add(row);
+        }
     }
 
     private void RenderReviews()
@@ -405,16 +494,22 @@ public partial class PropertyDetailPage : ContentPage
         }.Themed(VisualElement.BackgroundColorProperty, "PrimaryTint", "PrimaryTintDark");
 
         var who = new VerticalStackLayout { Spacing = 4, VerticalOptions = LayoutOptions.Center };
-        var pills = new HorizontalStackLayout { Spacing = 6 };
+        var pills = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap };
         pills.Add(isCurrent
             ? RatingUi.Pill("Current tenant", RatingUi.Res("Primary"), "PrimaryTint", "PrimaryTintDark")
             : isFormer
                 ? RatingUi.Pill("Former tenant", RatingUi.Res("Primary"), "PrimaryTint", "PrimaryTintDark")
                 : RatingUi.Pill("Tenant", RatingUi.Res("MutedLight"), "InputLight", "InputDark"));
+        if (r.WouldRentAgain is { } again)
+            pills.Add(again
+                ? RatingUi.Pill("👍 Would rent again", RatingUi.Good, "GoodTintLight", "GoodTintDark")
+                : RatingUi.Pill("👎 Wouldn't rent again", RatingUi.Poor, "PoorTintLight", "PoorTintDark"));
         if (r.Verification == VerificationStatus.Verified)
             pills.Add(RatingUi.Pill("✓ Verified tenant", RatingUi.Good, "GoodTintLight", "GoodTintDark"));
         else if (r.Verification == VerificationStatus.Pending)
             pills.Add(RatingUi.Pill("⏳ Verification pending", RatingUi.Okay, "OkayTintLight", "OkayTintDark"));
+        foreach (var pill in pills.Children.OfType<View>())
+            pill.Margin = new Thickness(0, 0, 6, 4);
         who.Add(pills);
 
         var starsRow = new HorizontalStackLayout { Spacing = 8 };
@@ -455,6 +550,14 @@ public partial class PropertyDetailPage : ContentPage
         }
         stack.Add(chips);
 
+        if (r.Tags is { Count: > 0 } reviewTags)
+        {
+            var tagRow = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap };
+            foreach (var tag in reviewTags)
+                tagRow.Add(TagChip(tag, ReviewTags.IsNegative(tag)));
+            stack.Add(tagRow);
+        }
+
         if (!string.IsNullOrWhiteSpace(r.Pros))
             stack.Add(Callout("👍  What's good", r.Pros, RatingUi.Good, "GoodTintLight", "GoodTintDark"));
 
@@ -467,8 +570,42 @@ public partial class PropertyDetailPage : ContentPage
             stack.Add(BuildDemoModeratorRow(r));
 #endif
 
+        // Reviews only live on this device for now, so every review here is the user's own.
+        // TODO(backend): show these only on the author's reviews, and add "Report review" for everyone else.
+        stack.Add(BuildOwnerActions(r));
+
         return RatingUi.Card(stack);
     }
+
+    private View BuildOwnerActions(TenantReview review)
+    {
+        var edit = new Button { Text = "✏️  Edit", Style = RatingUi.Style("Chip") };
+        var delete = new Button { Text = "🗑  Delete", Style = RatingUi.Style("Chip") };
+        edit.Clicked += async (_, _) => await Navigation.PushAsync(new AddReviewPage(_property, review));
+        delete.Clicked += async (_, _) =>
+        {
+            if (!await DisplayAlertAsync("Delete this review?", "It will be removed from this building. This can't be undone.", "Delete", "Cancel"))
+                return;
+            PropertyStore.DeleteReview(_property, review);
+            RenderDetails();
+        };
+        var row = new HorizontalStackLayout { Spacing = 8, HorizontalOptions = LayoutOptions.End };
+        row.Add(edit);
+        row.Add(delete);
+        return row;
+    }
+
+    private static View TagChip(string text, bool negative) =>
+        new Border
+        {
+            StrokeThickness = 0,
+            StrokeShape = new RoundRectangle { CornerRadius = 8 },
+            Padding = new Thickness(10, 4),
+            Margin = new Thickness(0, 0, 8, 6),
+            Content = new Label { Text = text, FontSize = 12, TextColor = negative ? RatingUi.Poor : RatingUi.Good }
+        }.Themed(VisualElement.BackgroundColorProperty,
+            negative ? "PoorTintLight" : "GoodTintLight",
+            negative ? "PoorTintDark" : "GoodTintDark");
 
 #if DEBUG
     private View BuildDemoModeratorRow(TenantReview review)

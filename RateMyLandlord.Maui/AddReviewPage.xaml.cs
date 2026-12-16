@@ -9,7 +9,12 @@ public partial class AddReviewPage : ContentPage
     public static string? PendingAddress { get; set; }
 
     private LandlordProperty? _preselected;
+    /// <summary>Set when editing an existing review instead of writing a new one.</summary>
+    private TenantReview? _editing;
     private string? _tenancy;
+    private bool? _wouldRentAgain;
+    private readonly HashSet<string> _tags = [];
+    private readonly List<(string Tag, Button Chip)> _tagButtons = [];
     private string? _proofType;
     private FileResult? _proofFile;
     private readonly List<Button> _proofTypeButtons = [];
@@ -18,7 +23,51 @@ public partial class AddReviewPage : ContentPage
     {
         InitializeComponent();
         UpdateTenancyButtons();
+        UpdateRentAgainButtons();
+        BuildTagChips();
         BuildProofTypeChips();
+    }
+
+    // ---------- Step 4: would rent again + tags ----------
+
+    private void OnRentAgainClicked(object? sender, EventArgs e)
+    {
+        var answer = sender == RentAgainYesButton;
+        _wouldRentAgain = _wouldRentAgain == answer ? null : answer; // tap again to clear
+        UpdateRentAgainButtons();
+    }
+
+    private void UpdateRentAgainButtons()
+    {
+        RentAgainYesButton.Style = RatingUi.Style(_wouldRentAgain == true ? "ChipSelected" : "Chip");
+        RentAgainNoButton.Style = RatingUi.Style(_wouldRentAgain == false ? "ChipSelected" : "Chip");
+    }
+
+    private void BuildTagChips()
+    {
+        foreach (var tag in ReviewTags.Positive.Concat(ReviewTags.Negative))
+        {
+            var chip = new Button
+            {
+                Text = (ReviewTags.IsNegative(tag) ? "⚠️  " : "👍  ") + tag,
+                Margin = new Thickness(0, 0, 8, 8)
+            };
+            chip.Clicked += (_, _) =>
+            {
+                if (!_tags.Remove(tag))
+                    _tags.Add(tag);
+                UpdateTagChips();
+            };
+            _tagButtons.Add((tag, chip));
+            TagChips.Add(chip);
+        }
+        UpdateTagChips();
+    }
+
+    private void UpdateTagChips()
+    {
+        foreach (var (tag, chip) in _tagButtons)
+            chip.Style = RatingUi.Style(_tags.Contains(tag) ? "ChipSelected" : "Chip");
     }
 
     // ---------- Step 5: proof of residence ----------
@@ -101,6 +150,36 @@ public partial class AddReviewPage : ContentPage
     public AddReviewPage(LandlordProperty preselected) : this()
     {
         _preselected = preselected;
+    }
+
+    /// <summary>Edit an existing review: the form opens filled in and saving replaces the review.</summary>
+    public AddReviewPage(LandlordProperty property, TenantReview review) : this(property)
+    {
+        _editing = review;
+        MaintRating.Value = review.Maintenance;
+        CommRating.Value = review.Communication;
+        HabitRating.Value = review.Habitability;
+        LeaseRating.Value = review.LeaseFairness;
+        _tenancy = review.TenancyStatus is CurrentTenant or FormerTenant ? review.TenancyStatus : null;
+        _wouldRentAgain = review.WouldRentAgain;
+        foreach (var tag in review.Tags ?? [])
+            _tags.Add(tag);
+        ProsEntry.Text = review.Pros;
+        ConsEntry.Text = review.Cons;
+
+        UpdateTenancyButtons();
+        UpdateRentAgainButtons();
+        UpdateTagChips();
+        FormTitleLabel.Text = "Edit your review";
+        SubmitButton.Text = "Save changes";
+        PropertyPicker.IsEnabled = false;
+        if (review.Verification != VerificationStatus.None)
+            VerifyExplainer.Text = review.Verification switch
+            {
+                VerificationStatus.Verified => "This review already has the Verified tenant badge. Uploading a new document isn't needed.",
+                VerificationStatus.Pending => "Your document is still being checked. You can replace it below if needed.",
+                _ => "Your last document couldn't be verified. You can upload a different one below."
+            };
     }
 
     private StarRatingView[] AllRatings => [MaintRating, CommRating, HabitRating, LeaseRating];
@@ -192,18 +271,27 @@ public partial class AddReviewPage : ContentPage
             return;
         }
 
+        if (_wouldRentAgain is null)
+        {
+            await DisplayAlertAsync("Would you rent here again?", "Pick yes or no. It's the first thing other renters look at.", "OK");
+            return;
+        }
+
         if (_proofFile is not null && _proofType is null)
         {
             await DisplayAlertAsync("What did you upload?", "Pick the document type (lease, utility bill...) so we know what to check.", "OK");
             return;
         }
 
-        var verification = VerificationStatus.None;
+        // Editing keeps the review's existing verification unless a new document is uploaded.
+        var verification = _editing?.Verification ?? VerificationStatus.None;
+        var proofType = _editing?.ProofType;
         if (_proofFile is not null)
         {
             try
             {
                 verification = await VerificationService.SubmitAsync(_proofFile, _proofType!);
+                proofType = _proofType;
             }
             catch (Exception ex)
             {
@@ -212,24 +300,38 @@ public partial class AddReviewPage : ContentPage
             }
         }
 
-        PropertyStore.AddReview(
-            selected,
-            new TenantReview(
-                MaintRating.Value,
-                CommRating.Value,
-                HabitRating.Value,
-                LeaseRating.Value,
-                ProsEntry.Text?.Trim() ?? "",
-                ConsEntry.Text?.Trim() ?? "",
-                _tenancy,
-                DateTime.Now,
-                verification,
-                verification == VerificationStatus.None ? null : _proofType));
+        var review = new TenantReview(
+            MaintRating.Value,
+            CommRating.Value,
+            HabitRating.Value,
+            LeaseRating.Value,
+            ProsEntry.Text?.Trim() ?? "",
+            ConsEntry.Text?.Trim() ?? "",
+            _tenancy,
+            _editing?.SubmittedOn ?? DateTime.Now,
+            verification,
+            verification == VerificationStatus.None ? null : proofType,
+            ReviewTags.Positive.Concat(ReviewTags.Negative).Where(_tags.Contains).ToList(),
+            _wouldRentAgain);
+
+        if (_editing is not null)
+        {
+            PropertyStore.ReplaceReview(selected, _editing, review);
+            await DisplayAlertAsync("Review updated", "Your changes are saved.", "OK");
+            await Navigation.PopAsync();
+            return;
+        }
+
+        PropertyStore.AddReview(selected, review);
 
         foreach (var rating in AllRatings)
             rating.Value = 0;
         _tenancy = null;
         UpdateTenancyButtons();
+        _wouldRentAgain = null;
+        UpdateRentAgainButtons();
+        _tags.Clear();
+        UpdateTagChips();
         ProsEntry.Text = ConsEntry.Text = string.Empty;
         _proofFile = null;
         _proofType = null;
