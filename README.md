@@ -1,0 +1,86 @@
+# Rate My Landlord
+
+A .NET MAUI app where renters rate landlords and buildings, backed by live NYC public housing records so a building is useful to look up even before anyone has reviewed it.
+
+## Features
+
+- **Search & browse** properties, sorted by rating, review count or address. Cards show a live warning for open HPD violations.
+- **Property pages**: tenant rating breakdown (maintenance, communication, habitability, lease fairness), reviews, and an **NYC public records** card:
+  - open HPD violations by class (A non-hazardous, B hazardous, C immediately hazardous)
+  - 311 housing complaints from the last 12 months
+  - latest open violations and the HPD-registered owner / managing agent
+  - "whole lot" vs "just this building" for tax lots with several buildings
+- **Landlord pages**: combined tenant ratings across a company's properties plus its NYC portfolio from HPD registrations (buildings, open violations, portfolio health, borough filter).
+- **Reviews**: star ratings, current/former tenant, pros and cons.
+- **Verified tenant badge (prototype)**: reviewers can attach a lease, utility bill, etc. Verified reviews count double. There's no server yet, so submissions stay "pending"; debug builds have demo Approve/Reject buttons.
+
+## Data sources
+
+All free, no API keys:
+
+| Source | Used for |
+|---|---|
+| [NYC GeoSearch](https://geosearch.planninglabs.nyc/) | address → BBL (tax lot) / BIN (building) |
+| NYC Open Data `wvxf-dwi5` | HPD housing maintenance violations |
+| NYC Open Data `erm2-nwe9` | 311 service requests (HPD agency) |
+| NYC Open Data `tesw-yqqr`, `feu5-w2e2` | HPD building registrations and contacts |
+
+Reviews are currently stored **only on the device** (`landlords.json` in the app data folder). Sharing reviews between users needs a backend; see Roadmap.
+
+## Project layout
+
+```
+RateMyLandlord.Maui/
+  MainPage.*              Search / browse
+  PropertyDetailPage.*    Building page (reviews + public records)
+  LandlordPage.*          Landlord / management company page
+  AddReviewPage.*         Review form + add property
+  PropertyStore.cs        Local storage, models, weighted scoring
+  PublicRecords.cs        NYC geocoding, violations, 311, registration
+  LandlordRecords.cs      HPD portfolio lookup for a landlord
+  Verification.cs         Verified-tenant prototype
+  RatingUi.cs, PropertyCards.cs   Shared UI pieces (badges, bars, star control, cards)
+  Resources/Styles/       Colors.xaml + Styles.xaml (indigo theme, light & dark)
+```
+
+## Running it
+
+### Windows (Visual Studio)
+
+Open `RateMyLandlord.Maui.slnx` (repo root), pick **Windows Machine**, and run. Or from a terminal:
+
+```powershell
+dotnet build RateMyLandlord.Maui -f net10.0-windows10.0.19041.0
+```
+
+### Mac
+
+1. Install the [.NET 10 SDK](https://dotnet.microsoft.com/download).
+2. Install the MAUI workload:
+   ```bash
+   sudo dotnet workload install maui
+   ```
+3. Install **Xcode** from the App Store, open it once to accept the license, then:
+   ```bash
+   xcode-select --install
+   ```
+4. Clone and run as a Mac app (Mac Catalyst):
+   ```bash
+   git clone https://github.com/bryanHen15/RateMyLandlord.git
+   cd RateMyLandlord
+   dotnet build -t:Run -f net10.0-maccatalyst RateMyLandlord.Maui/RateMyLandlord.Maui.csproj
+   ```
+5. For an editor, use **VS Code** with the *.NET MAUI* extension (it includes C# Dev Kit), or **JetBrains Rider**. Visual Studio for Mac has been retired.
+
+The iOS simulator works the same way with `-f net10.0-ios`. Android needs the Android SDK and an emulator.
+
+> So far the app has only been built and tested on **Windows**. Expect some layout tuning on Mac and phones (e.g. the four-across stat tiles).
+> The Mac app starts with an empty local review list, because reviews live on each device until there's a backend.
+
+## Roadmap
+
+- Test and adapt the layouts for Mac, iPhone and Android
+- Backend (e.g. Supabase) for shared reviews, accounts, real verification and moderation; move NYC lookups server-side with caching and an Open Data app token
+- More NYC data: HPD litigation, evictions, rent stabilization
+- Review tags ("deposit withheld", "pests"…), "would rent again", edit/delete reviews
+- Automated tests (scoring, address matching, data loading)
