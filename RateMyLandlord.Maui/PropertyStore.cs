@@ -28,7 +28,7 @@ public static class PropertyStore
     /// <summary>Swap a review for an updated copy (reviews are immutable records).</summary>
     public static TenantReview ReplaceReview(LandlordProperty property, TenantReview original, TenantReview updated)
     {
-        var index = property.Reviews.FindIndex(r => ReferenceEquals(r, original));
+        var index = property.Reviews.FindIndex(r => SameReview(r, original));
         if (index < 0)
             throw new InvalidOperationException("Review not found on this property.");
         property.Reviews[index] = updated;
@@ -39,10 +39,14 @@ public static class PropertyStore
     public static void DeleteReview(LandlordProperty property, TenantReview review)
     {
         // TODO(backend): only the review's author (or a moderator) may delete it.
-        if (property.Reviews.RemoveAll(r => ReferenceEquals(r, review)) == 0)
+        if (property.Reviews.RemoveAll(r => SameReview(r, review)) == 0)
             throw new InvalidOperationException("Review not found on this property.");
         Save();
     }
+
+    /// <summary>Same review, even if a sync has since swapped in a fresh copy of it.</summary>
+    private static bool SameReview(TenantReview a, TenantReview b) =>
+        ReferenceEquals(a, b) || (a.Id is not null && a.Id == b.Id);
 
     /// <summary>Finds an existing property with the same address (ignores case, punctuation and extra spaces).</summary>
     public static LandlordProperty? FindByAddress(string propertyAddress)
@@ -88,7 +92,19 @@ public static class PropertyStore
                 p.LandlordOrManager.Contains(q, StringComparison.OrdinalIgnoreCase));
     }
 
-    private static string Normalize(string text) =>
+    /// <summary>Key used to match the same building across spellings, locally and in the shared database.</summary>
+    public static string AddressKey(string address) => Normalize(address);
+
+    /// <summary>Raised after shared reviews are merged in, so open pages can refresh.</summary>
+    public static event Action? Changed;
+
+    public static void NotifyChanged()
+    {
+        Save();
+        Changed?.Invoke();
+    }
+
+    internal static string Normalize(string text) =>
         string.Join(' ', new string(text.ToLowerInvariant()
                 .Select(c => char.IsLetterOrDigit(c) ? c : ' ')
                 .ToArray())
@@ -102,7 +118,12 @@ public static class PropertyStore
             {
                 var loaded = JsonSerializer.Deserialize<List<LandlordProperty>>(File.ReadAllText(DataPath));
                 if (loaded is { Count: > 0 })
+                {
+                    // Reviews saved before ids existed get one, so they can be edited and synced.
+                    if (EnsureIds(loaded))
+                        Save(loaded);
                     return loaded;
+                }
             }
             catch (JsonException)
             {
@@ -111,18 +132,41 @@ public static class PropertyStore
             }
         }
 
+        // With shared reviews switched on, the real data comes from the server; no demo listing.
+        if (CloudConfig.IsEnabled)
+        {
+            var empty = new List<LandlordProperty>();
+            Save(empty);
+            return empty;
+        }
+
         var seed = new List<LandlordProperty>
         {
             new("Maple Street Management", "124 Maple St")
             {
                 Reviews =
                 [
-                    new TenantReview(2, 2, 3, 3, "Close to transit.", "AC repair took 3 weeks in July.", "Former tenant", DateTime.Today.AddMonths(-3))
+                    new TenantReview(2, 2, 3, 3, "Close to transit.", "AC repair took 3 weeks in July.", "Former tenant", DateTime.Today.AddMonths(-3),
+                        Id: Guid.NewGuid().ToString(), IsMine: false, Synced: true)
                 ]
             }
         };
         Save(seed);
         return seed;
+    }
+
+    /// <summary>Gives every review an id. Returns true if any changed.</summary>
+    public static bool EnsureIds(List<LandlordProperty> properties)
+    {
+        var changed = false;
+        foreach (var p in properties)
+            for (int i = 0; i < p.Reviews.Count; i++)
+                if (string.IsNullOrEmpty(p.Reviews[i].Id))
+                {
+                    p.Reviews[i] = p.Reviews[i] with { Id = Guid.NewGuid().ToString() };
+                    changed = true;
+                }
+        return changed;
     }
 
     private static void Save(List<LandlordProperty>? data = null) =>
@@ -141,7 +185,10 @@ public record TenantReview(
     VerificationStatus Verification = VerificationStatus.None,
     string? ProofType = null,
     IReadOnlyList<string>? Tags = null,
-    bool? WouldRentAgain = null)
+    bool? WouldRentAgain = null,
+    string? Id = null,
+    bool IsMine = true,
+    bool Synced = false)
 {
     [JsonIgnore]
     public double OverallScore => (Maintenance + Communication + Habitability + LeaseFairness) / 4.0;

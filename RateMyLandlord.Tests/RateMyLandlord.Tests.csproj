@@ -20,6 +20,8 @@
     <Compile Include="..\RateMyLandlord.Maui\PublicRecords.cs" Link="App\PublicRecords.cs" />
     <Compile Include="..\RateMyLandlord.Maui\LandlordRecords.cs" Link="App\LandlordRecords.cs" />
     <Compile Include="..\RateMyLandlord.Maui\ShareText.cs" Link="App\ShareText.cs" />
+    <Compile Include="..\RateMyLandlord.Maui\CloudConfig.cs" Link="App\CloudConfig.cs" />
+    <Compile Include="..\RateMyLandlord.Maui\CloudSync.cs" Link="App\CloudSync.cs" />
   </ItemGroup>
 
   <ItemGroup>

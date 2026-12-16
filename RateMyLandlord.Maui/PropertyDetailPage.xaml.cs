@@ -37,6 +37,7 @@ public partial class PropertyDetailPage : ContentPage
     protected override void OnAppearing()
     {
         base.OnAppearing();
+        PropertyStore.Changed += OnStoreChanged;
         RenderDetails();
 
         if (!_recordsRequested)
@@ -45,6 +46,19 @@ public partial class PropertyDetailPage : ContentPage
             _ = LoadPublicRecordsAsync();
         }
     }
+
+    protected override void OnDisappearing()
+    {
+        base.OnDisappearing();
+        PropertyStore.Changed -= OnStoreChanged;
+    }
+
+    /// <summary>Shared reviews arrived in the background: pick up this building's latest copy and redraw.</summary>
+    private void OnStoreChanged() => MainThread.BeginInvokeOnMainThread(() =>
+    {
+        _property = PropertyStore.FindByAddress(_property.PropertyAddress) ?? _property;
+        RenderDetails();
+    });
 
     private async void OnViewLandlordClicked(object? sender, EventArgs e) =>
         await OpenLandlordAsync(_property.LandlordOrManager);
@@ -570,9 +584,10 @@ public partial class PropertyDetailPage : ContentPage
             stack.Add(BuildDemoModeratorRow(r));
 #endif
 
-        // Reviews only live on this device for now, so every review here is the user's own.
-        // TODO(backend): show these only on the author's reviews, and add "Report review" for everyone else.
-        stack.Add(BuildOwnerActions(r));
+        if (r.IsMine)
+            stack.Add(BuildOwnerActions(r));
+        else if (CloudSync.IsEnabled)
+            stack.Add(BuildReportAction(r));
 
         return RatingUi.Card(stack);
     }
@@ -586,6 +601,15 @@ public partial class PropertyDetailPage : ContentPage
         {
             if (!await DisplayAlertAsync("Delete this review?", "It will be removed from this building. This can't be undone.", "Delete", "Cancel"))
                 return;
+            try
+            {
+                await CloudSync.DeleteAsync(review);
+            }
+            catch (Exception)
+            {
+                await DisplayAlertAsync("Couldn't delete", "Check your internet connection and try again.", "OK");
+                return;
+            }
             PropertyStore.DeleteReview(_property, review);
             RenderDetails();
         };
@@ -593,6 +617,30 @@ public partial class PropertyDetailPage : ContentPage
         row.Add(edit);
         row.Add(delete);
         return row;
+    }
+
+    private View BuildReportAction(TenantReview review)
+    {
+        var report = new Button { Text = "🚩  Report", Style = RatingUi.Style("Chip"), HorizontalOptions = LayoutOptions.End };
+        report.Clicked += async (_, _) =>
+        {
+            var reason = await DisplayActionSheetAsync("Why are you reporting this review?", "Cancel", null,
+                "Fake or not a real tenant", "Personal information", "Hateful or harassing", "Spam or advertising", "Other");
+            if (reason is null or "Cancel")
+                return;
+            try
+            {
+                await CloudSync.ReportAsync(review, reason);
+                report.Text = "🚩  Reported";
+                report.IsEnabled = false;
+                await DisplayAlertAsync("Thanks for letting us know", "A moderator will take a look.", "OK");
+            }
+            catch (Exception)
+            {
+                await DisplayAlertAsync("Couldn't send report", "Check your internet connection and try again.", "OK");
+            }
+        };
+        return report;
     }
 
     private static View TagChip(string text, bool negative) =>

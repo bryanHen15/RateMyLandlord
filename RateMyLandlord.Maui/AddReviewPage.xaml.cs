@@ -258,6 +258,15 @@ public partial class AddReviewPage : ContentPage
             return;
         }
 
+        // One review per person per building: send people to their existing review instead.
+        if (_editing is null && selected.Reviews.FirstOrDefault(r => r.IsMine) is { } existing)
+        {
+            if (await DisplayAlertAsync("You've already reviewed this building",
+                    "Each renter gets one review per building. Do you want to edit the one you wrote?", "Edit my review", "Cancel"))
+                await Navigation.PushAsync(new AddReviewPage(selected, existing));
+            return;
+        }
+
         var missing = AllRatings.Where(r => r.Value == 0).Select(r => r.Caption.Split("  ").Last()).ToList();
         if (missing.Count > 0)
         {
@@ -312,17 +321,20 @@ public partial class AddReviewPage : ContentPage
             verification,
             verification == VerificationStatus.None ? null : proofType,
             ReviewTags.Positive.Concat(ReviewTags.Negative).Where(_tags.Contains).ToList(),
-            _wouldRentAgain);
+            _wouldRentAgain,
+            _editing?.Id ?? Guid.NewGuid().ToString());
 
         if (_editing is not null)
         {
             PropertyStore.ReplaceReview(selected, _editing, review);
+            _ = CloudSync.UploadAsync(selected, review);
             await DisplayAlertAsync("Review updated", "Your changes are saved.", "OK");
             await Navigation.PopAsync();
             return;
         }
 
         PropertyStore.AddReview(selected, review);
+        _ = CloudSync.UploadAsync(selected, review);
 
         foreach (var rating in AllRatings)
             rating.Value = 0;
