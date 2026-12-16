@@ -15,6 +15,10 @@
             Title="Add / Review"
             ContentTemplate="{DataTemplate local:AddReviewPage}"
             Route="AddReviewPage" />
+        <ShellContent
+            Title="About"
+            ContentTemplate="{DataTemplate local:AboutPage}"
+            Route="AboutPage" />
     </TabBar>
 
 </Shell>

@@ -31,9 +31,8 @@
 		<!-- Display name -->
 		<ApplicationTitle>Rate My Landlord</ApplicationTitle>
 
-		<!-- App Identifier. Replace "companyname" with your own reverse domain (e.g. com.yourname.ratemylandlord)
-		     before the first store upload: the stores never let you change it afterwards. -->
-		<ApplicationId>com.companyname.ratemylandlord.maui</ApplicationId>
+		<!-- App Identifier. The stores never let you change it after the first upload. -->
+		<ApplicationId>com.bryanhen15.ratemylandlord</ApplicationId>
 
 		<!-- Versions -->
 		<ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
