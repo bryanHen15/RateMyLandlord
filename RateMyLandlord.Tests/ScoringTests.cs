@@ -1,0 +1,104 @@
+using System.Text.Json;
+using RateMyLandlord.Maui;
+
+namespace RateMyLandlord.Tests;
+
+public class ScoringTests
+{
+    private static TenantReview Review(int score, bool? rentAgain = null, VerificationStatus verification = VerificationStatus.None,
+        params string[] tags) =>
+        new(score, score, score, score, "", "", "Former tenant", new DateTime(2026, 1, 1), verification, null, tags, rentAgain);
+
+    [Fact]
+    public void Empty_property_has_no_score()
+    {
+        var summary = new LandlordProperty("Acme", "1 Main St").GetSummary();
+        Assert.Equal(0, summary.ReviewCount);
+        Assert.Equal(0, summary.OverallAverage);
+        Assert.Null(summary.WouldRentAgainShare);
+    }
+
+    [Fact]
+    public void Verified_reviews_count_double()
+    {
+        var property = new LandlordProperty("Acme", "1 Main St")
+        {
+            Reviews = [Review(5, verification: VerificationStatus.Verified), Review(2)]
+        };
+        // (5*2 + 2*1) / 3 = 4
+        Assert.Equal(4.0, property.GetSummary().OverallAverage, 3);
+        Assert.Equal(1, property.GetSummary().VerifiedCount);
+    }
+
+    [Fact]
+    public void Pending_and_rejected_reviews_count_once()
+    {
+        var property = new LandlordProperty("Acme", "1 Main St")
+        {
+            Reviews = [Review(5, verification: VerificationStatus.Pending), Review(1, verification: VerificationStatus.Rejected)]
+        };
+        Assert.Equal(3.0, property.GetSummary().OverallAverage, 3);
+    }
+
+    [Fact]
+    public void Would_rent_again_ignores_reviews_that_did_not_answer()
+    {
+        var property = new LandlordProperty("Acme", "1 Main St")
+        {
+            Reviews = [Review(4, true), Review(4, true), Review(2, false), Review(3)]
+        };
+        Assert.Equal(2.0 / 3, property.GetSummary().WouldRentAgainShare!.Value, 3);
+    }
+
+    [Fact]
+    public void Top_tags_are_counted_once_per_review_and_sorted()
+    {
+        var property = new LandlordProperty("Acme", "1 Main St")
+        {
+            Reviews =
+            [
+                Review(2, tags: ["Pests", "Slow repairs", "Pests"]),
+                Review(2, tags: ["Pests"]),
+                Review(4, tags: ["Quick repairs"])
+            ]
+        };
+        var tags = property.GetSummary().TopTags!;
+        Assert.Equal(("Pests", 2), tags[0]);
+        Assert.Equal(3, tags.Count);
+    }
+
+    [Fact]
+    public void Reviews_saved_before_tags_existed_still_load()
+    {
+        // Shape of landlords.json written by earlier versions of the app.
+        const string oldJson = """
+            [{"LandlordOrManager":"Maple Street Management","PropertyAddress":"124 Maple St",
+              "Reviews":[{"Maintenance":2,"Communication":2,"Habitability":3,"LeaseFairness":3,
+                          "Pros":"Close to transit.","Cons":"AC repair took 3 weeks.","TenancyStatus":"Former tenant",
+                          "SubmittedOn":"2026-09-01T00:00:00","Verification":"None","ProofType":null}]}]
+            """;
+        var loaded = JsonSerializer.Deserialize<List<LandlordProperty>>(oldJson)!;
+        var review = Assert.Single(loaded[0].Reviews);
+        Assert.Null(review.Tags);
+        Assert.Null(review.WouldRentAgain);
+        Assert.Equal(2.5, loaded[0].GetSummary().OverallAverage, 3);
+    }
+
+    [Fact]
+    public void New_fields_round_trip_through_json()
+    {
+        var property = new LandlordProperty("Acme", "1 Main St") { Reviews = [Review(4, true, tags: ["Deposit returned"])] };
+        var json = JsonSerializer.Serialize(new List<LandlordProperty> { property });
+        var review = JsonSerializer.Deserialize<List<LandlordProperty>>(json)![0].Reviews[0];
+        Assert.True(review.WouldRentAgain);
+        Assert.Equal(["Deposit returned"], review.Tags);
+    }
+
+    [Fact]
+    public void Every_tag_is_either_positive_or_negative()
+    {
+        Assert.Empty(ReviewTags.Positive.Intersect(ReviewTags.Negative));
+        Assert.All(ReviewTags.Negative, t => Assert.True(ReviewTags.IsNegative(t)));
+        Assert.All(ReviewTags.Positive, t => Assert.False(ReviewTags.IsNegative(t)));
+    }
+}
