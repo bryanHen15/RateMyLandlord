@@ -14,6 +14,7 @@ public partial class PropertyDetailPage : ContentPage
     public PropertyDetailPage(LandlordProperty property, PublicRecordReport? preloadedRecords = null)
     {
         InitializeComponent();
+        SizeChanged += (_, _) => RatingUi.StackWhenNarrow(HeroGrid, ScoreCard, Width);
         _property = property;
 
         // Header pill acts as a button: tap opens the landlord page, hover brightens it.

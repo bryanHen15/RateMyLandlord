@@ -11,6 +11,7 @@ public class AboutPage : ContentPage
     {
         Title = "About";
         Shell.SetNavBarIsVisible(this, false);
+        SafeAreaEdges = new SafeAreaEdges(SafeAreaRegions.Container); // keep the header out from under the status bar
 
         var hero = new Border { Style = RatingUi.Style("Hero") };
         var heroStack = new VerticalStackLayout { Spacing = 8, MaximumWidthRequest = 900 };

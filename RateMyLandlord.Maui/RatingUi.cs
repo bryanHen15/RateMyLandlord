@@ -11,6 +11,24 @@ public static class RatingUi
 
     public static Style Style(string key) => (Style)Application.Current!.Resources[key];
 
+    /// <summary>Phone widths below this get stacked layouts instead of side-by-side columns.</summary>
+    public const double NarrowWidth = 600;
+
+    /// <summary>
+    /// In a two-column hero grid (text | side card), moves the side card under the text on narrow
+    /// screens so the title keeps the full width, and back beside it on wide ones.
+    /// </summary>
+    public static void StackWhenNarrow(Grid grid, View side, double width)
+    {
+        if (width <= 0) return;
+        bool narrow = width < NarrowWidth;
+        Grid.SetRow(side, narrow ? 1 : 0);
+        Grid.SetColumn(side, narrow ? 0 : 1);
+        Grid.SetColumnSpan(side, narrow ? 2 : 1);
+        side.HorizontalOptions = narrow ? LayoutOptions.Start : LayoutOptions.Fill;
+        side.Margin = narrow ? new Thickness(0, 16, 0, 0) : new Thickness(0);
+    }
+
     public static Color Good => Res("RatingGood");
     public static Color Okay => Res("RatingOkay");
     public static Color Poor => Res("RatingPoor");
@@ -240,7 +258,9 @@ public class StarRatingView : ContentView
         captionStack.Add(_caption);
         captionStack.Add(_hint);
 
-        var grid = new Grid
+        _captionStack = captionStack;
+        _starRow = starRow;
+        _grid = new Grid
         {
             ColumnDefinitions =
             [
@@ -248,14 +268,62 @@ public class StarRatingView : ContentView
                 new ColumnDefinition(GridLength.Auto),
                 new ColumnDefinition(new GridLength(90))
             ],
+            RowDefinitions = [new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto)],
             ColumnSpacing = 12,
             Padding = new Thickness(0, 4)
         };
-        grid.Add(captionStack, 0);
-        grid.Add(starRow, 1);
-        grid.Add(_description, 2);
-        Content = grid;
+        _grid.Add(captionStack, 0);
+        _grid.Add(starRow, 1);
+        _grid.Add(_description, 2);
+        Content = _grid;
         UpdateStars();
+    }
+
+    private readonly Grid _grid;
+    private readonly View _captionStack;
+    private readonly View _starRow;
+    private bool? _stacked;
+
+    // Below this width the caption gets squeezed to a few letters per line, so the
+    // caption and hint go on their own row with the stars and description underneath.
+    private const double StackBelow = 480;
+
+    protected override void OnSizeAllocated(double width, double height)
+    {
+        base.OnSizeAllocated(width, height);
+        if (width > 0)
+            ApplyLayout(width < StackBelow);
+    }
+
+    private void ApplyLayout(bool stacked)
+    {
+        if (_stacked == stacked) return;
+        _stacked = stacked;
+
+        if (stacked)
+        {
+            _grid.ColumnDefinitions[0].Width = GridLength.Auto;
+            _grid.ColumnDefinitions[1].Width = GridLength.Star;
+            Grid.SetColumnSpan(_captionStack, 3);
+            Grid.SetRow(_starRow, 1);
+            Grid.SetColumn(_starRow, 0);
+            Grid.SetRow(_description, 1);
+            Grid.SetColumn(_description, 1);
+            Grid.SetColumnSpan(_description, 2);
+            _grid.RowSpacing = 2;
+        }
+        else
+        {
+            _grid.ColumnDefinitions[0].Width = GridLength.Star;
+            _grid.ColumnDefinitions[1].Width = GridLength.Auto;
+            Grid.SetColumnSpan(_captionStack, 1);
+            Grid.SetRow(_starRow, 0);
+            Grid.SetColumn(_starRow, 1);
+            Grid.SetRow(_description, 0);
+            Grid.SetColumn(_description, 2);
+            Grid.SetColumnSpan(_description, 1);
+            _grid.RowSpacing = 0;
+        }
     }
 
     private void UpdateStars()

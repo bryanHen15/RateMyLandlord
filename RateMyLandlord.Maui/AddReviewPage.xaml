@@ -4,7 +4,8 @@
              xmlns:local="clr-namespace:RateMyLandlord.Maui"
              x:Class="RateMyLandlord.Maui.AddReviewPage"
              Title="Add Property or Review"
-             Shell.NavBarIsVisible="False">
+             Shell.NavBarIsVisible="False"
+             SafeAreaEdges="Container">
 
     <ScrollView>
         <VerticalStackLayout Spacing="0">
@@ -48,19 +49,19 @@
                         <!-- Step 3 -->
                         <VerticalStackLayout Spacing="8">
                             <Label Text="3  ·  YOUR TENANCY" Style="{StaticResource FieldLabel}" CharacterSpacing="1" />
-                            <HorizontalStackLayout Spacing="10">
-                                <Button x:Name="CurrentTenantButton" Text="🔑  I live here now" Clicked="OnTenancyClicked" />
-                                <Button x:Name="FormerTenantButton" Text="📦  I used to live here" Clicked="OnTenancyClicked" />
-                            </HorizontalStackLayout>
+                            <FlexLayout Wrap="Wrap">
+                                <Button x:Name="CurrentTenantButton" Text="🔑  I live here now" Clicked="OnTenancyClicked" Margin="0,0,10,8" />
+                                <Button x:Name="FormerTenantButton" Text="📦  I used to live here" Clicked="OnTenancyClicked" Margin="0,0,10,8" />
+                            </FlexLayout>
                         </VerticalStackLayout>
 
                         <!-- Step 4: would rent again + quick tags -->
                         <VerticalStackLayout Spacing="8">
                             <Label Text="4  ·  WOULD YOU RENT HERE AGAIN?" Style="{StaticResource FieldLabel}" CharacterSpacing="1" />
-                            <HorizontalStackLayout Spacing="10">
-                                <Button x:Name="RentAgainYesButton" Text="👍  Yes" Clicked="OnRentAgainClicked" />
-                                <Button x:Name="RentAgainNoButton" Text="👎  No" Clicked="OnRentAgainClicked" />
-                            </HorizontalStackLayout>
+                            <FlexLayout Wrap="Wrap">
+                                <Button x:Name="RentAgainYesButton" Text="👍  Yes" Clicked="OnRentAgainClicked" Margin="0,0,10,8" />
+                                <Button x:Name="RentAgainNoButton" Text="👎  No" Clicked="OnRentAgainClicked" Margin="0,0,10,8" />
+                            </FlexLayout>
                             <Label Text="What stood out? (optional, pick any)" FontSize="13" FontFamily="OpenSansSemibold" Margin="0,8,0,0" />
                             <FlexLayout x:Name="TagChips" Wrap="Wrap" />
                         </VerticalStackLayout>

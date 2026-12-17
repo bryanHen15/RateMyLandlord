@@ -3,14 +3,15 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="RateMyLandlord.Maui.PropertyDetailPage"
              Title="Property Details"
-             Shell.NavBarIsVisible="False">
+             Shell.NavBarIsVisible="False"
+             SafeAreaEdges="Container">
 
     <ScrollView>
         <VerticalStackLayout Spacing="0">
 
             <!-- Gradient header: address + score card -->
             <Border Style="{StaticResource Hero}">
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20" MaximumWidthRequest="900">
+                <Grid x:Name="HeroGrid" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="20" MaximumWidthRequest="900">
                     <VerticalStackLayout Grid.Column="0" Spacing="8" VerticalOptions="Center">
                         <HorizontalStackLayout Spacing="8" Margin="0,0,0,8">
                             <Button Text="‹  Back"
@@ -58,7 +59,7 @@
                         </Border>
                     </VerticalStackLayout>
 
-                    <Border Grid.Column="1" BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 18"
+                    <Border x:Name="ScoreCard" Grid.Column="1" BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 18"
                             Padding="22,16" WidthRequest="180" VerticalOptions="Center">
                         <Border.Shadow>
                             <Shadow Brush="Black" Opacity="0.18" Radius="18" Offset="0,6" />
