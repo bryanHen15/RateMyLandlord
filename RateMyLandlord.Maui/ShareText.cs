@@ -1,0 +1,51 @@
+using System.Globalization;
+using System.Text;
+
+namespace RateMyLandlord.Maui;
+
+/// <summary>Plain-text snapshot of a building, for the share sheet (texts, group chats, email).</summary>
+public static class ShareText
+{
+    public static string ForBuilding(LandlordProperty property, PublicRecordReport? report)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine($"🏠 {property.PropertyAddress}");
+        if (!string.IsNullOrWhiteSpace(property.LandlordOrManager))
+            sb.AppendLine($"Managed by {property.LandlordOrManager}");
+
+        var summary = property.GetSummary();
+        if (summary.ReviewCount == 0)
+        {
+            sb.AppendLine("No tenant reviews yet.");
+        }
+        else
+        {
+            sb.Append(CultureInfo.InvariantCulture, $"★ {summary.OverallAverage:0.0}/5 from {Plural(summary.ReviewCount, "renter review")}");
+            if (summary.WouldRentAgainShare is { } share)
+                sb.Append(CultureInfo.InvariantCulture, $" · {share * 100:0}% would rent again");
+            sb.AppendLine();
+        }
+
+        if (report is not null)
+        {
+            var v = report.Violations;
+            sb.AppendLine($"NYC records: {v.OpenC} immediately hazardous and {v.OpenB} hazardous HPD violations open, " +
+                          $"{Plural(report.Total311, "311 housing complaint")} in the last 12 months.");
+            if (report.RedFlags is { } f)
+            {
+                var flags = new List<string>();
+                if (f.HarassmentFinding) flags.Add("tenant harassment finding");
+                if (f.OpenLitigations > 0) flags.Add(Plural(f.OpenLitigations, "open housing court case"));
+                if (f.HasEvictions) flags.Add($"{Plural(f.Evictions3Years, "eviction")} in 3 years");
+                if (f.HasBedbugs) flags.Add("bedbugs reported");
+                if (flags.Count > 0)
+                    sb.AppendLine("⚠️ " + string.Join(", ", flags) + ".");
+            }
+        }
+
+        sb.Append("Checked on Rate My Landlord.");
+        return sb.ToString();
+    }
+
+    private static string Plural(int n, string word) => $"{n} {word}{(n == 1 ? "" : "s")}";
+}

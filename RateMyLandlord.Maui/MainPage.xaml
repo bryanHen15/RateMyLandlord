@@ -3,7 +3,8 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="RateMyLandlord.Maui.MainPage"
              Title="Browse Properties"
-             Shell.NavBarIsVisible="False">
+             Shell.NavBarIsVisible="False"
+             SafeAreaEdges="Container">
 
     <ScrollView>
         <VerticalStackLayout Spacing="0">

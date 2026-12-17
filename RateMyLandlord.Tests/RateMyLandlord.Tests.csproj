@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Unit tests for the app's logic (scoring, NYC record parsing, sharing text).
+    Runs on any OS with just the .NET SDK, no MAUI workload: the app's non-UI files are compiled in
+    directly, with the MAUI Controls package supplying the few platform APIs they touch.
+      dotnet test RateMyLandlord.Tests
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>RateMyLandlord.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\RateMyLandlord.Maui\PropertyStore.cs" Link="App\PropertyStore.cs" />
+    <Compile Include="..\RateMyLandlord.Maui\Verification.cs" Link="App\Verification.cs" />
+    <Compile Include="..\RateMyLandlord.Maui\PublicRecords.cs" Link="App\PublicRecords.cs" />
+    <Compile Include="..\RateMyLandlord.Maui\LandlordRecords.cs" Link="App\LandlordRecords.cs" />
+    <Compile Include="..\RateMyLandlord.Maui\ShareText.cs" Link="App\ShareText.cs" />
+    <Compile Include="..\RateMyLandlord.Maui\CloudConfig.cs" Link="App\CloudConfig.cs" />
+    <Compile Include="..\RateMyLandlord.Maui\CloudSync.cs" Link="App\CloudSync.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Controls" Version="10.0.*" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.*" />
+    <PackageReference Include="xunit" Version="2.*" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.*" />
+  </ItemGroup>
+
+</Project>

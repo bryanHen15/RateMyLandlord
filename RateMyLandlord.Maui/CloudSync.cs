@@ -1,0 +1,294 @@
+using System.Globalization;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace RateMyLandlord.Maui;
+
+/// <summary>A building as stored in the shared database.</summary>
+public record CloudProperty(
+    [property: JsonPropertyName("address_key")] string AddressKey,
+    [property: JsonPropertyName("address")] string Address,
+    [property: JsonPropertyName("landlord")] string Landlord);
+
+/// <summary>A review as stored in the shared database (snake_case columns, see supabase/schema.sql).</summary>
+public record CloudReview(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("property_key")] string PropertyKey,
+    [property: JsonPropertyName("author_id")] string? AuthorId,
+    [property: JsonPropertyName("maintenance")] int Maintenance,
+    [property: JsonPropertyName("communication")] int Communication,
+    [property: JsonPropertyName("habitability")] int Habitability,
+    [property: JsonPropertyName("lease_fairness")] int LeaseFairness,
+    [property: JsonPropertyName("pros")] string Pros,
+    [property: JsonPropertyName("cons")] string Cons,
+    [property: JsonPropertyName("tenancy_status")] string TenancyStatus,
+    [property: JsonPropertyName("tags")] string[]? Tags,
+    [property: JsonPropertyName("would_rent_again")] bool? WouldRentAgain,
+    [property: JsonPropertyName("verification")] string? Verification,
+    [property: JsonPropertyName("proof_type")] string? ProofType,
+    [property: JsonPropertyName("created_at")] DateTime? CreatedAt)
+{
+    public static CloudReview From(string propertyKey, TenantReview r) => new(
+        r.Id ?? throw new InvalidOperationException("Review has no id."),
+        propertyKey, null,
+        r.Maintenance, r.Communication, r.Habitability, r.LeaseFairness,
+        r.Pros, r.Cons, r.TenancyStatus, r.Tags?.ToArray(), r.WouldRentAgain,
+        null, r.ProofType, null); // author, verification and dates are set by the server
+
+    public TenantReview ToReview(string? myUserId) => new(
+        Maintenance, Communication, Habitability, LeaseFairness, Pros, Cons, TenancyStatus,
+        CreatedAt?.ToLocalTime(),
+        Enum.TryParse<VerificationStatus>(Verification, out var v) ? v : VerificationStatus.None,
+        ProofType, Tags, WouldRentAgain, Id,
+        IsMine: myUserId is not null && AuthorId == myUserId,
+        Synced: true);
+}
+
+/// <summary>
+/// Shares reviews between users through Supabase (PostgREST + anonymous auth). Every install signs in
+/// anonymously once; row-level security lets people edit and delete only their own reviews.
+/// All calls are best-effort: when sharing is off or the network fails, the app keeps working locally,
+/// and reviews that didn't upload are retried on the next sync.
+/// </summary>
+public static class CloudSync
+{
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
+    private static readonly SemaphoreSlim Gate = new(1);
+    private static readonly JsonSerializerOptions Json = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+
+    private const string AccessTokenKey = "sb_access_token";
+    private const string RefreshTokenKey = "sb_refresh_token";
+    private const string UserIdKey = "sb_user_id";
+    private const string ExpiresKey = "sb_expires_at";
+
+    public static bool IsEnabled => CloudConfig.IsEnabled;
+
+    private static DateTime _lastSync = DateTime.MinValue;
+
+    /// <summary>Sync unless one ran in the last couple of minutes (called whenever the search page shows).</summary>
+    public static Task SyncIfStaleAsync() =>
+        DateTime.UtcNow - _lastSync < TimeSpan.FromMinutes(2) ? Task.CompletedTask : SyncAsync();
+
+    /// <summary>Upload unsent reviews, then download everyone's. Safe to call often.</summary>
+    public static async Task SyncAsync()
+    {
+        if (!IsEnabled) return;
+        await Gate.WaitAsync();
+        _lastSync = DateTime.UtcNow;
+        try
+        {
+            var session = await EnsureSessionAsync();
+            await UploadPendingAsync(session);
+
+            var properties = await GetAllAsync<CloudProperty>(session, "properties", "select=address_key,address,landlord");
+            var reviews = await GetAllAsync<CloudReview>(session, "reviews",
+                "select=id,property_key,author_id,maintenance,communication,habitability,lease_fairness,pros,cons," +
+                "tenancy_status,tags,would_rent_again,verification,proof_type,created_at");
+
+            MainThread.BeginInvokeOnMainThread(() =>
+            {
+                Merge(PropertyStore.Properties, properties, reviews, session.UserId);
+                PropertyStore.NotifyChanged();
+            });
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
+        {
+            System.Diagnostics.Debug.WriteLine($"Sync failed: {ex.Message}");
+        }
+        finally
+        {
+            Gate.Release();
+        }
+    }
+
+    /// <summary>Upload a new or edited review right away (falls back to the next sync if offline).</summary>
+    public static async Task UploadAsync(LandlordProperty property, TenantReview review)
+    {
+        if (!IsEnabled) return;
+        try
+        {
+            var session = await EnsureSessionAsync();
+            await UpsertAsync(session, property, review);
+            MarkSynced(property, review);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
+        {
+            System.Diagnostics.Debug.WriteLine($"Upload failed, will retry on next sync: {ex.Message}");
+        }
+    }
+
+    public static async Task DeleteAsync(TenantReview review)
+    {
+        if (!IsEnabled || review.Id is null || !review.Synced) return;
+        var session = await EnsureSessionAsync();
+        using var request = Request(HttpMethod.Delete, $"reviews?id=eq.{Uri.EscapeDataString(review.Id)}", session);
+        (await Http.SendAsync(request)).EnsureSuccessStatusCode();
+    }
+
+    /// <summary>Flag someone else's review for a moderator.</summary>
+    public static async Task ReportAsync(TenantReview review, string reason)
+    {
+        if (!IsEnabled || review.Id is null)
+            throw new InvalidOperationException("Reporting needs shared reviews to be switched on.");
+        var session = await EnsureSessionAsync();
+        using var request = Request(HttpMethod.Post, "review_reports", session);
+        request.Content = JsonContent.Create(new { review_id = review.Id, reason });
+        (await Http.SendAsync(request)).EnsureSuccessStatusCode();
+    }
+
+    // ---------- merge (pure, unit-tested) ----------
+
+    /// <summary>
+    /// Folds the shared database into the local list. Remote reviews replace local copies with the same id;
+    /// local reviews that haven't uploaded yet are kept. Synced reviews that vanished remotely (deleted or
+    /// hidden by a moderator) are removed.
+    /// </summary>
+    public static void Merge(List<LandlordProperty> local, IEnumerable<CloudProperty> remoteProperties,
+        IEnumerable<CloudReview> remoteReviews, string? myUserId)
+    {
+        var byKey = new Dictionary<string, LandlordProperty>();
+        foreach (var p in local)
+            byKey.TryAdd(PropertyStore.AddressKey(p.PropertyAddress), p);
+
+        foreach (var rp in remoteProperties)
+        {
+            if (!byKey.ContainsKey(rp.AddressKey))
+            {
+                var added = new LandlordProperty(rp.Landlord, rp.Address);
+                local.Add(added);
+                byKey[rp.AddressKey] = added;
+            }
+        }
+
+        var remoteByProperty = remoteReviews.GroupBy(r => r.PropertyKey).ToDictionary(g => g.Key, g => g.ToList());
+        var remoteIds = remoteByProperty.Values.SelectMany(l => l).Select(r => r.Id).ToHashSet();
+
+        foreach (var (key, property) in byKey)
+        {
+            // Drop synced copies that no longer exist on the server; keep anything not uploaded yet.
+            property.Reviews.RemoveAll(r => r.Synced && r.Id is not null && !remoteIds.Contains(r.Id));
+
+            if (!remoteByProperty.TryGetValue(key, out var incoming))
+                continue;
+            foreach (var cr in incoming)
+            {
+                var index = property.Reviews.FindIndex(r => r.Id == cr.Id);
+                var review = cr.ToReview(myUserId);
+                if (index >= 0)
+                    property.Reviews[index] = review;
+                else
+                    property.Reviews.Add(review);
+            }
+        }
+    }
+
+    // ---------- REST plumbing ----------
+
+    private record Session(string AccessToken, string UserId);
+
+    private static async Task UploadPendingAsync(Session session)
+    {
+        foreach (var property in PropertyStore.Properties.ToList())
+            foreach (var review in property.Reviews.Where(r => r.IsMine && !r.Synced).ToList())
+            {
+                await UpsertAsync(session, property, review);
+                MarkSynced(property, review);
+            }
+    }
+
+    private static async Task UpsertAsync(Session session, LandlordProperty property, TenantReview review)
+    {
+        var key = PropertyStore.AddressKey(property.PropertyAddress);
+
+        using (var req = Request(HttpMethod.Post, "properties?on_conflict=address_key", session))
+        {
+            req.Headers.Add("Prefer", "resolution=ignore-duplicates,return=minimal");
+            req.Content = JsonContent.Create(new CloudProperty(key, property.PropertyAddress, property.LandlordOrManager), options: Json);
+            (await Http.SendAsync(req)).EnsureSuccessStatusCode();
+        }
+
+        using (var req = Request(HttpMethod.Post, "reviews?on_conflict=id", session))
+        {
+            req.Headers.Add("Prefer", "resolution=merge-duplicates,return=minimal");
+            req.Content = JsonContent.Create(CloudReview.From(key, review), options: Json);
+            (await Http.SendAsync(req)).EnsureSuccessStatusCode();
+        }
+    }
+
+    private static void MarkSynced(LandlordProperty property, TenantReview review) =>
+        MainThread.BeginInvokeOnMainThread(() =>
+        {
+            var index = property.Reviews.FindIndex(r => r.Id == review.Id);
+            if (index >= 0)
+            {
+                property.Reviews[index] = property.Reviews[index] with { Synced = true };
+                PropertyStore.NotifyChanged();
+            }
+        });
+
+    private static async Task<List<T>> GetAllAsync<T>(Session session, string table, string query)
+    {
+        const int pageSize = 1000;
+        var all = new List<T>();
+        for (var offset = 0; ; offset += pageSize)
+        {
+            using var req = Request(HttpMethod.Get, $"{table}?{query}&order=created_at.asc&limit={pageSize}&offset={offset}", session);
+            using var res = await Http.SendAsync(req);
+            res.EnsureSuccessStatusCode();
+            var page = await res.Content.ReadFromJsonAsync<List<T>>() ?? [];
+            all.AddRange(page);
+            if (page.Count < pageSize)
+                return all;
+        }
+    }
+
+    private static HttpRequestMessage Request(HttpMethod method, string pathAndQuery, Session session)
+    {
+        var req = new HttpRequestMessage(method, $"{CloudConfig.SupabaseUrl.TrimEnd('/')}/rest/v1/{pathAndQuery}");
+        req.Headers.Add("apikey", CloudConfig.SupabaseAnonKey);
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
+        return req;
+    }
+
+    /// <summary>Anonymous sign-in once per install; tokens live in the platform's secure storage.</summary>
+    private static async Task<Session> EnsureSessionAsync()
+    {
+        var access = await SecureStorage.Default.GetAsync(AccessTokenKey);
+        var refresh = await SecureStorage.Default.GetAsync(RefreshTokenKey);
+        var userId = await SecureStorage.Default.GetAsync(UserIdKey);
+        var expires = long.TryParse(await SecureStorage.Default.GetAsync(ExpiresKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out var e) ? e : 0;
+
+        if (access is not null && userId is not null && DateTimeOffset.UtcNow.ToUnixTimeSeconds() < expires - 60)
+            return new Session(access, userId);
+
+        var auth = $"{CloudConfig.SupabaseUrl.TrimEnd('/')}/auth/v1";
+        using var req = refresh is not null
+            ? new HttpRequestMessage(HttpMethod.Post, $"{auth}/token?grant_type=refresh_token") { Content = JsonContent.Create(new { refresh_token = refresh }) }
+            : new HttpRequestMessage(HttpMethod.Post, $"{auth}/signup") { Content = JsonContent.Create(new { }) };
+        req.Headers.Add("apikey", CloudConfig.SupabaseAnonKey);
+
+        using var res = await Http.SendAsync(req);
+        if (!res.IsSuccessStatusCode && refresh is not null)
+        {
+            // Refresh token expired or revoked: start a new anonymous identity.
+            SecureStorage.Default.Remove(RefreshTokenKey);
+            return await EnsureSessionAsync();
+        }
+        res.EnsureSuccessStatusCode();
+
+        using var doc = await JsonDocument.ParseAsync(await res.Content.ReadAsStreamAsync());
+        var root = doc.RootElement;
+        access = root.GetProperty("access_token").GetString()!;
+        refresh = root.GetProperty("refresh_token").GetString()!;
+        userId = root.GetProperty("user").GetProperty("id").GetString()!;
+        var expiresIn = root.TryGetProperty("expires_in", out var ei) ? ei.GetInt64() : 3600;
+
+        await SecureStorage.Default.SetAsync(AccessTokenKey, access);
+        await SecureStorage.Default.SetAsync(RefreshTokenKey, refresh);
+        await SecureStorage.Default.SetAsync(UserIdKey, userId);
+        await SecureStorage.Default.SetAsync(ExpiresKey, (DateTimeOffset.UtcNow.ToUnixTimeSeconds() + expiresIn).ToString(CultureInfo.InvariantCulture));
+        return new Session(access, userId);
+    }
+}

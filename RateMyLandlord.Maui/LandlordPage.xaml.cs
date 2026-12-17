@@ -24,6 +24,7 @@ public partial class LandlordPage : ContentPage
     public LandlordPage(string name, IEnumerable<string>? registeredNames = null)
     {
         InitializeComponent();
+        SizeChanged += (_, _) => RatingUi.StackWhenNarrow(HeroGrid, ScoreCard, Width);
         _name = name.Trim();
         foreach (var n in registeredNames ?? [])
             _selectedNames.Add(n.ToUpperInvariant());

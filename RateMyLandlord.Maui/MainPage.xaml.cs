@@ -10,12 +10,15 @@ public partial class MainPage : ContentPage
     {
         InitializeComponent();
         BuildSortChips();
+        // Shared reviews arrive in the background; redraw when they do.
+        PropertyStore.Changed += () => MainThread.BeginInvokeOnMainThread(RenderProperties);
     }
 
     protected override void OnAppearing()
     {
         base.OnAppearing();
         RenderProperties();
+        _ = CloudSync.SyncIfStaleAsync();
     }
 
     private void BuildSortChips()

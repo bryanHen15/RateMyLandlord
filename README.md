@@ -9,9 +9,13 @@ A .NET MAUI app where renters rate landlords and buildings, backed by live NYC p
   - open HPD violations by class (A non-hazardous, B hazardous, C immediately hazardous)
   - 311 housing complaints from the last 12 months
   - latest open violations and the HPD-registered owner / managing agent
+  - **red flags**: marshal evictions (3 years), open HPD housing court cases, tenant harassment findings, and bedbugs from the owner's latest annual filing
   - "whole lot" vs "just this building" for tax lots with several buildings
 - **Landlord pages**: combined tenant ratings across a company's properties plus its NYC portfolio from HPD registrations (buildings, open violations, portfolio health, borough filter).
-- **Reviews**: star ratings, current/former tenant, pros and cons.
+- **Reviews**: star ratings, current/former tenant, "would you rent here again?", quick tags ("Pests", "Deposit returned"…), pros and cons. Property pages show the "would rent again" share and the most-mentioned tags. Reviews can be edited or deleted.
+- **Report** someone else's review for moderation (when shared reviews are on). One review per person per building.
+- **About** tab: how scores work, data sources, review rules and privacy.
+- **Share** a building's snapshot (rating plus red flags) to a group chat or email from the property page.
 - **Verified tenant badge (prototype)**: reviewers can attach a lease, utility bill, etc. Verified reviews count double. There's no server yet, so submissions stay "pending"; debug builds have demo Approve/Reject buttons.
 
 ## Data sources
@@ -24,8 +28,22 @@ All free, no API keys:
 | NYC Open Data `wvxf-dwi5` | HPD housing maintenance violations |
 | NYC Open Data `erm2-nwe9` | 311 service requests (HPD agency) |
 | NYC Open Data `tesw-yqqr`, `feu5-w2e2` | HPD building registrations and contacts |
+| NYC Open Data `6z8x-wfk4` | Marshal evictions |
+| NYC Open Data `59kj-x8nc` | HPD housing litigations (incl. harassment findings) |
+| NYC Open Data `wz6d-d3jb` | Bedbug annual filings |
 
-Reviews are currently stored **only on the device** (`landlords.json` in the app data folder). Sharing reviews between users needs a backend; see Roadmap.
+Reviews are saved on the device (`landlords.json` in the app data folder). With **shared reviews** switched on (below), they also sync through Supabase so every user sees everyone's reviews.
+
+## Shared reviews (Supabase)
+
+Off by default: with no settings the app keeps reviews on the device only. To switch it on:
+
+1. Create a free project at [supabase.com](https://supabase.com).
+2. In the SQL editor, run [`supabase/schema.sql`](supabase/schema.sql). It creates the tables, one-review-per-building rule, reports table and row-level security.
+3. Authentication → Providers → turn on **Anonymous sign-ins**.
+4. Copy the project URL and the **anon public** key into `RateMyLandlord.Maui/CloudConfig.cs`. Never put the `service_role` key in the app.
+
+Each install signs in anonymously, so people can edit and delete only their own reviews and report other people's. Moderate from the Supabase dashboard: reports are in `review_reports`; set a review's `status` to `hidden` to take it down, or its `verification` to `Verified` / `Rejected`.
 
 ## Project layout
 
@@ -39,9 +57,24 @@ RateMyLandlord.Maui/
   PublicRecords.cs        NYC geocoding, violations, 311, registration
   LandlordRecords.cs      HPD portfolio lookup for a landlord
   Verification.cs         Verified-tenant prototype
+  ShareText.cs            Text for the share sheet
+  CloudConfig.cs, CloudSync.cs   Shared reviews via Supabase (off until configured)
+  AboutPage.cs            About tab
+supabase/schema.sql       Database tables and security rules for shared reviews
+docs/                     Privacy policy and community guidelines (drafts)
   RatingUi.cs, PropertyCards.cs   Shared UI pieces (badges, bars, star control, cards)
   Resources/Styles/       Colors.xaml + Styles.xaml (indigo theme, light & dark)
+RateMyLandlord.Tests/     xUnit tests for scoring, record parsing and sharing (no MAUI workload needed)
+.github/workflows/        Runs the tests on every push
 ```
+
+## Tests
+
+```bash
+dotnet test RateMyLandlord.Tests
+```
+
+The test project compiles the app's non-UI files directly, so it runs on Windows, Mac or Linux with only the .NET 10 SDK.
 
 ## Running it
 
@@ -80,7 +113,7 @@ The iOS simulator works the same way with `-f net10.0-ios`. Android needs the An
 ## Roadmap
 
 - Test and adapt the layouts for Mac, iPhone and Android
-- Backend (e.g. Supabase) for shared reviews, accounts, real verification and moderation; move NYC lookups server-side with caching and an Open Data app token
-- More NYC data: HPD litigation, evictions, rent stabilization
-- Review tags ("deposit withheld", "pests"…), "would rent again", edit/delete reviews
-- Automated tests (scoring, address matching, data loading)
+- Upload verification documents to private storage for moderator review
+- Move NYC lookups server-side with caching and an Open Data app token
+- More NYC data: rent stabilization, DOB complaints
+- Before store release: fill in the contact line in the privacy policy and host it, store screenshots and listing text, check the app name isn't taken

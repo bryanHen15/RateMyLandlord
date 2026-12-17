@@ -3,25 +3,35 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="RateMyLandlord.Maui.PropertyDetailPage"
              Title="Property Details"
-             Shell.NavBarIsVisible="False">
+             Shell.NavBarIsVisible="False"
+             SafeAreaEdges="Container">
 
     <ScrollView>
         <VerticalStackLayout Spacing="0">
 
             <!-- Gradient header: address + score card -->
             <Border Style="{StaticResource Hero}">
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20" MaximumWidthRequest="900">
+                <Grid x:Name="HeroGrid" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="20" MaximumWidthRequest="900">
                     <VerticalStackLayout Grid.Column="0" Spacing="8" VerticalOptions="Center">
-                        <Button Text="‹  Back"
-                                FontSize="14"
-                                Padding="12,4"
-                                MinimumHeightRequest="32"
-                                CornerRadius="16"
-                                HorizontalOptions="Start"
-                                BackgroundColor="#33FFFFFF"
-                                TextColor="White"
-                                Margin="0,0,0,8"
-                                Clicked="OnBackClicked" />
+                        <HorizontalStackLayout Spacing="8" Margin="0,0,0,8">
+                            <Button Text="‹  Back"
+                                    FontSize="14"
+                                    Padding="12,4"
+                                    MinimumHeightRequest="32"
+                                    CornerRadius="16"
+                                    BackgroundColor="#33FFFFFF"
+                                    TextColor="White"
+                                    Clicked="OnBackClicked" />
+                            <Button Text="↗  Share"
+                                    FontSize="14"
+                                    Padding="12,4"
+                                    MinimumHeightRequest="32"
+                                    CornerRadius="16"
+                                    BackgroundColor="#33FFFFFF"
+                                    TextColor="White"
+                                    SemanticProperties.Description="Share this building"
+                                    Clicked="OnShareClicked" />
+                        </HorizontalStackLayout>
                         <Label Text="PROPERTY" FontSize="12" FontFamily="OpenSansSemibold" TextColor="White" Opacity="0.75" CharacterSpacing="2" />
                         <Label x:Name="AddressLabel" Style="{StaticResource PageTitle}" TextColor="White" />
                         <!-- Landlord "button": tap to open the landlord page -->
@@ -49,7 +59,7 @@
                         </Border>
                     </VerticalStackLayout>
 
-                    <Border Grid.Column="1" BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 18"
+                    <Border x:Name="ScoreCard" Grid.Column="1" BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 18"
                             Padding="22,16" WidthRequest="180" VerticalOptions="Center">
                         <Border.Shadow>
                             <Shadow Brush="Black" Opacity="0.18" Radius="18" Offset="0,6" />

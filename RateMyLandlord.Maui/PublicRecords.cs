@@ -45,7 +45,27 @@ public record PublicRecordReport(
     ViolationSummary Violations,
     IReadOnlyList<ComplaintCount> Complaints311,
     int Total311,
-    BuildingRegistration? Registration);
+    BuildingRegistration? Registration,
+    TenantRedFlags? RedFlags = null);
+
+/// <summary>Court and health records renters ask about most: evictions, HPD lawsuits, harassment findings, bedbugs.</summary>
+public record TenantRedFlags(
+    int Evictions3Years,
+    DateTime? LastEviction,
+    int OpenLitigations,
+    int Litigations3Years,
+    bool HarassmentFinding,
+    int BedbugInfestedUnits,
+    int? BedbugTotalUnits,
+    DateTime? BedbugFiledOn)
+{
+    public bool HasEvictions => Evictions3Years > 0;
+    public bool HasBedbugs => BedbugInfestedUnits > 0;
+    public bool Any => HasEvictions || OpenLitigations > 0 || Litigations3Years > 0 || HarassmentFinding || HasBedbugs;
+}
+
+/// <summary>One row of HPD's Housing Litigations dataset, reduced to what the summary needs.</summary>
+public record LitigationRow(string? Status, string? HarassmentFinding, DateTime? Opened);
 
 /// <summary>
 /// Looks up free NYC public housing data for an address, so buildings without tenant reviews
@@ -54,6 +74,7 @@ public record PublicRecordReport(
 ///   2. HPD Housing Maintenance Violations (NYC Open Data, wvxf-dwi5)
 ///   3. 311 Service Requests, HPD agency only (erm2-nwe9)
 ///   4. HPD Multiple Dwelling Registrations + Contacts (tesw-yqqr, feu5-w2e2) → owner / managing agent
+///   5. Red flags: marshal evictions (6z8x-wfk4), HPD housing litigations (59kj-x8nc), bedbug filings (wz6d-d3jb)
 /// No API keys needed. Unauthenticated Socrata requests are rate-limited; add an app token
 /// (X-App-Token header) once real traffic arrives.
 /// </summary>
@@ -69,6 +90,7 @@ public static class NycPublicRecords
     private static readonly Dictionary<string, Task<int>> LotCountCache = new();
     private static readonly Dictionary<string, Task<(IReadOnlyList<ComplaintCount> Top, int Total)>> ComplaintsCache = new();
     private static readonly Dictionary<string, Task<BuildingRegistration?>> RegistrationCache = new();
+    private static readonly Dictionary<string, Task<TenantRedFlags?>> RedFlagsCache = new();
 
     // Search results can show many cards at once; don't fire dozens of requests in parallel.
     private static readonly SemaphoreSlim SnapshotThrottle = new(3);
@@ -143,10 +165,11 @@ public static class NycPublicRecords
         var buildingsOnLot = CachedAsync(LotCountCache, building.Bbl, () => CountBuildingsOnLotAsync(building.Bbl));
         var complaints = CachedAsync(ComplaintsCache, building.Bbl, () => Get311Async(building.Bbl));
         var registration = CachedAsync(RegistrationCache, building.Bin, () => GetRegistrationAsync(building.Bin));
-        await Task.WhenAll(violations, buildingsOnLot, complaints, registration);
+        var redFlags = CachedAsync(RedFlagsCache, building.Bbl, () => GetRedFlagsAsync(building.Bbl));
+        await Task.WhenAll(violations, buildingsOnLot, complaints, registration, redFlags);
 
         return new PublicRecordReport(building, scope, buildingsOnLot.Result, violations.Result,
-            complaints.Result.Top, complaints.Result.Total, registration.Result);
+            complaints.Result.Top, complaints.Result.Total, registration.Result, redFlags.Result);
     }
 
     /// <summary>Distinct buildings on the lot that appear in HPD's records (1 for most addresses).</summary>
@@ -315,6 +338,75 @@ public static class NycPublicRecords
         }
     }
 
+    // ---------- 5. Red flags: evictions, litigation, bedbugs ----------
+
+    /// <summary>Lot-wide red flags. Each source is optional: a failed query just leaves that part empty.</summary>
+    private static async Task<TenantRedFlags?> GetRedFlagsAsync(string bbl)
+    {
+        var since = DateTime.Today.AddYears(-3).ToString("yyyy-MM-dd'T'00:00:00", CultureInfo.InvariantCulture);
+
+        var evictionsTask = OrEmpty(SoqlAsync("6z8x-wfk4",
+            ("$select", "count(*) AS n, max(executed_date) AS last"),
+            ("$where", $"bbl='{bbl}' AND executed_date>='{since}' AND " +
+                       "(residential_commercial_ind IS NULL OR upper(residential_commercial_ind)!='COMMERCIAL')")));
+        var litigationTask = OrEmpty(SoqlAsync("59kj-x8nc",
+            ("$select", "casestatus, findingofharassment, caseopendate"),
+            ("$where", $"bbl='{bbl}'"),
+            ("$order", "caseopendate DESC"),
+            ("$limit", "500")));
+        var bedbugTask = OrEmpty(SoqlAsync("wz6d-d3jb",
+            ("$select", "filing_date, infested_dwelling_unit_count, of_dwelling_units"),
+            ("$where", $"bbl='{bbl}'"),
+            ("$order", "filing_date DESC"),
+            ("$limit", "20")));
+        await Task.WhenAll(evictionsTask, litigationTask, bedbugTask);
+
+        var ev = evictionsTask.Result.FirstOrDefault();
+        var litigation = SummarizeLitigations(litigationTask.Result.Select(r => new LitigationRow(
+            Str(r, "casestatus"), Str(r, "findingofharassment"), Date(r, "caseopendate"))), DateTime.Today);
+        var bedbugs = LatestBedbugFiling(bedbugTask.Result.Select(r => (
+            Date(r, "filing_date"), Int(r, "infested_dwelling_unit_count"), Int(r, "of_dwelling_units"))));
+
+        return new TenantRedFlags(
+            Int(ev, "n"), Date(ev, "last"),
+            litigation.Open, litigation.Recent, litigation.Harassment,
+            bedbugs.Infested, bedbugs.Units, bedbugs.FiledOn);
+    }
+
+    private static async Task<List<JsonElement>> OrEmpty(Task<List<JsonElement>> query)
+    {
+        try { return await query; }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException) { return []; }
+    }
+
+    /// <summary>Open cases, cases opened in the last 3 years, and whether HPD ever won a harassment finding.</summary>
+    public static (int Open, int Recent, bool Harassment) SummarizeLitigations(IEnumerable<LitigationRow> rows, DateTime today)
+    {
+        var list = rows.ToList();
+        var cutoff = today.AddYears(-3);
+        return (
+            list.Count(r => string.Equals(r.Status?.Trim(), "OPEN", StringComparison.OrdinalIgnoreCase)),
+            list.Count(r => r.Opened >= cutoff),
+            // HPD records "No Harassment" or how the harassment finding was reached ("After Trial", "After Inquest").
+            list.Any(r => !string.IsNullOrWhiteSpace(r.HarassmentFinding) &&
+                          !r.HarassmentFinding.Trim().StartsWith("No", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    /// <summary>
+    /// Buildings file one bedbug report a year; a lot with several buildings files several on the same date.
+    /// Adds up the most recent filing date's rows.
+    /// </summary>
+    public static (int Infested, int? Units, DateTime? FiledOn) LatestBedbugFiling(IEnumerable<(DateTime? FiledOn, int Infested, int Units)> rows)
+    {
+        var dated = rows.Where(r => r.FiledOn is not null).ToList();
+        if (dated.Count == 0)
+            return (0, null, null);
+        var latest = dated.Max(r => r.FiledOn!.Value).Date;
+        var sameDay = dated.Where(r => r.FiledOn!.Value.Date == latest).ToList();
+        var units = sameDay.Sum(r => r.Units);
+        return (sameDay.Sum(r => r.Infested), units > 0 ? units : null, latest);
+    }
+
     // ---------- helpers ----------
 
     internal static async Task<List<JsonElement>> SoqlAsync(string dataset, params (string Key, string Value)[] query)
@@ -335,7 +427,11 @@ public static class NycPublicRecords
     internal static string? Str(JsonElement e, string name) =>
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) ? v.ToString() : null;
 
-    internal static int Int(JsonElement e, string name) => int.TryParse(Str(e, name), out var n) ? n : 0;
+    internal static int Int(JsonElement e, string name) =>
+        double.TryParse(Str(e, name), NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? (int)n : 0;
+
+    internal static DateTime? Date(JsonElement e, string name) =>
+        DateTime.TryParse(Str(e, name), CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null;
 
     internal static string ToTitle(string s) =>
         CultureInfo.InvariantCulture.TextInfo.ToTitleCase(s.Trim().ToLowerInvariant());
