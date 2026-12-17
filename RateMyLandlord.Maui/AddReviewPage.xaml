@@ -14,7 +14,7 @@
                 <VerticalStackLayout Spacing="8" MaximumWidthRequest="900">
                     <Label Text="✍  Share your experience" Style="{StaticResource PageTitle}" TextColor="White" />
                     <Label Text="Your honest review helps other renters avoid bad landlords and find great ones."
-                           FontSize="15" TextColor="White" Opacity="0.88" />
+                           FontSize="15" TextColor="White" Opacity="0.92" />
                 </VerticalStackLayout>
             </Border>
 

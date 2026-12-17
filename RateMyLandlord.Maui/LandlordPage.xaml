@@ -24,7 +24,7 @@
                                 Margin="0,0,0,8"
                                 Clicked="OnBackClicked" />
                         <Label Text="LANDLORD  ·  MANAGEMENT COMPANY" FontSize="12" FontFamily="OpenSansSemibold"
-                               TextColor="White" Opacity="0.75" CharacterSpacing="2" />
+                               TextColor="White" Opacity="0.92" CharacterSpacing="2" />
                         <Label x:Name="NameLabel" Style="{StaticResource PageTitle}" TextColor="White" />
                         <FlexLayout x:Name="HeroStats" Wrap="Wrap" />
                     </VerticalStackLayout>

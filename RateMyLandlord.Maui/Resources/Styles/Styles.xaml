@@ -427,14 +427,17 @@
         <Setter Property="Padding" Value="28,28,28,32" />
     </Style>
 
+    <!-- Titles are real headings for screen readers (jump between them with heading navigation). -->
     <Style TargetType="Label" x:Key="PageTitle">
         <Setter Property="FontFamily" Value="OpenSansSemibold" />
         <Setter Property="FontSize" Value="30" />
+        <Setter Property="SemanticProperties.HeadingLevel" Value="Level1" />
     </Style>
 
     <Style TargetType="Label" x:Key="SectionTitle">
         <Setter Property="FontFamily" Value="OpenSansSemibold" />
         <Setter Property="FontSize" Value="19" />
+        <Setter Property="SemanticProperties.HeadingLevel" Value="Level2" />
     </Style>
 
     <Style TargetType="Label" x:Key="FieldLabel">

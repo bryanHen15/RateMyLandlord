@@ -31,8 +31,16 @@
                                     TextColor="White"
                                     SemanticProperties.Description="Share this building"
                                     Clicked="OnShareClicked" />
+                            <Button x:Name="SaveButton"
+                                    FontSize="14"
+                                    Padding="12,4"
+                                    MinimumHeightRequest="32"
+                                    CornerRadius="16"
+                                    BackgroundColor="#33FFFFFF"
+                                    TextColor="White"
+                                    Clicked="OnSaveClicked" />
                         </HorizontalStackLayout>
-                        <Label Text="PROPERTY" FontSize="12" FontFamily="OpenSansSemibold" TextColor="White" Opacity="0.75" CharacterSpacing="2" />
+                        <Label Text="PROPERTY" FontSize="12" FontFamily="OpenSansSemibold" TextColor="White" Opacity="0.92" CharacterSpacing="2" />
                         <Label x:Name="AddressLabel" Style="{StaticResource PageTitle}" TextColor="White" />
                         <!-- Landlord "button": tap to open the landlord page -->
                         <Border x:Name="LandlordPill"
@@ -47,7 +55,7 @@
                                 <Label Grid.Column="0" Text="🏢" FontSize="20" VerticalOptions="Center" />
                                 <VerticalStackLayout Grid.Column="1" Spacing="0" VerticalOptions="Center">
                                     <Label Text="MANAGED BY" FontSize="10" FontFamily="OpenSansSemibold" TextColor="White"
-                                           Opacity="0.75" CharacterSpacing="1" />
+                                           Opacity="0.92" CharacterSpacing="1" />
                                     <Label x:Name="LandlordLabel" FontSize="15" FontFamily="OpenSansSemibold" TextColor="White" />
                                 </VerticalStackLayout>
                                 <Border Grid.Column="2" BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 10"

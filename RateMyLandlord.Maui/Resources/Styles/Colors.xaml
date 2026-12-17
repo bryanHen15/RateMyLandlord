@@ -28,13 +28,24 @@
     <Color x:Key="BorderDark">#2A2F3A</Color>
     <Color x:Key="TextLight">#111827</Color>
     <Color x:Key="TextDark">#F3F4F6</Color>
-    <Color x:Key="MutedLight">#6B7280</Color>
+    <Color x:Key="MutedLight">#5B6472</Color>       <!-- 5.4:1 on input gray, 5.5:1 on page -->
     <Color x:Key="MutedDark">#9CA3AF</Color>
+    <Color x:Key="StarEmptyLight">#8A929F</Color>   <!-- unfilled stars: 3:1 against cards (WCAG non-text) -->
+    <Color x:Key="StarEmptyDark">#6B7385</Color>
 
-    <!-- Rating scale -->
-    <Color x:Key="RatingGood">#16A34A</Color>
-    <Color x:Key="RatingOkay">#D97706</Color>
-    <Color x:Key="RatingPoor">#DC2626</Color>
+    <!-- Rating scale.
+         Rating* are FILLS (badges, bars, dots) and carry white text at >= 5:1.
+         *TextLight / *TextDark are for colored TEXT on surfaces and tints, >= 4.5:1 in each theme. -->
+    <Color x:Key="RatingGood">#15803D</Color>
+    <Color x:Key="RatingOkay">#B45309</Color>
+    <Color x:Key="RatingPoor">#B91C1C</Color>
+    <Color x:Key="RatingNone">#6B7280</Color>
+    <Color x:Key="GoodTextLight">#15803D</Color>
+    <Color x:Key="GoodTextDark">#4ADE80</Color>
+    <Color x:Key="OkayTextLight">#B45309</Color>
+    <Color x:Key="OkayTextDark">#FBBF24</Color>
+    <Color x:Key="PoorTextLight">#B91C1C</Color>
+    <Color x:Key="PoorTextDark">#F87171</Color>
     <Color x:Key="GoodTintLight">#ECFDF3</Color>
     <Color x:Key="GoodTintDark">#132A1D</Color>
     <Color x:Key="OkayTintLight">#FFF7E6</Color>

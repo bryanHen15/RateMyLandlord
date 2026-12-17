@@ -29,18 +29,53 @@ public static class RatingUi
         side.Margin = narrow ? new Thickness(0, 16, 0, 0) : new Thickness(0);
     }
 
-    public static Color Good => Res("RatingGood");
-    public static Color Okay => Res("RatingOkay");
-    public static Color Poor => Res("RatingPoor");
-    public static Color Star => Res("Accent");
+    /// <summary>True when the app is currently drawn in dark mode (system setting or the Appearance choice).</summary>
+    public static bool IsDark => Application.Current?.RequestedTheme == AppTheme.Dark;
 
+    // Text colors: readable (>= 4.5:1) on cards, pages and tinted pills in the current theme.
+    // Pages are rebuilt when the theme changes, so picking the color at render time is enough.
+    public static Color Good => Res(IsDark ? "GoodTextDark" : "GoodTextLight");
+    public static Color Okay => Res(IsDark ? "OkayTextDark" : "OkayTextLight");
+    public static Color Poor => Res(IsDark ? "PoorTextDark" : "PoorTextLight");
+    public static Color Star => Res("Accent");
+    /// <summary>Brand indigo that stays readable in both themes (text, spinners, links).</summary>
+    public static Color Brand => Res(IsDark ? "PrimaryDark" : "Primary");
+    /// <summary>Secondary text color for the current theme.</summary>
+    public static Color MutedText => Res(IsDark ? "MutedDark" : "MutedLight");
+
+    /// <summary>Text color for a score (verdicts, numbers).</summary>
     public static Color ColorFor(double score) => score switch
     {
-        <= 0 => Colors.Gray,
+        <= 0 => Res(IsDark ? "MutedDark" : "MutedLight"),
         >= 4 => Good,
         >= 3 => Okay,
         _ => Poor
     };
+
+    /// <summary>Text color for a score on an always-white surface (the header score cards), in either theme.</summary>
+    public static Color ColorOnWhite(double score) => score switch
+    {
+        <= 0 => Res("MutedLight"),
+        >= 4 => Res("GoodTextLight"),
+        >= 3 => Res("OkayTextLight"),
+        _ => Res("PoorTextLight")
+    };
+
+    /// <summary>Solid fill for a score (badges, bars). White text on these is >= 4.8:1.</summary>
+    public static Color FillFor(double score) => score switch
+    {
+        <= 0 => Res("RatingNone"),
+        >= 4 => Res("RatingGood"),
+        >= 3 => Res("RatingOkay"),
+        _ => Res("RatingPoor")
+    };
+
+    /// <summary>"4.3 out of 5, great" for screen readers.</summary>
+    public static string Spoken(double score, int reviews = -1) =>
+        score <= 0
+            ? "Not rated yet"
+            : $"Rated {Format(score)} out of 5, {Verdict(score).ToLowerInvariant()}" +
+              (reviews >= 0 ? $", {Plural(reviews, "review")}" : "");
 
     public static string Verdict(double score) => score switch
     {
@@ -86,16 +121,18 @@ public static class RatingUi
         var text = new FormattedString();
         text.Spans.Add(new Span { Text = new string('★', filled), TextColor = Star });
         text.Spans.Add(new Span { Text = new string('★', 5 - filled) }
-            .Themed(Span.TextColorProperty, "BorderLight", "BorderDark"));
-        return new Label { FormattedText = text, FontSize = size, VerticalOptions = LayoutOptions.Center };
+            .Themed(Span.TextColorProperty, "StarEmptyLight", "StarEmptyDark"));
+        var label = new Label { FormattedText = text, FontSize = size, VerticalOptions = LayoutOptions.Center };
+        SemanticProperties.SetDescription(label, $"{filled} out of 5 stars");
+        return label;
     }
 
     /// <summary>Colored rounded square with the score in it, e.g. "3.5".</summary>
     public static View Badge(double score, double size = 52)
     {
-        return new Border
+        var badge = new Border
         {
-            BackgroundColor = ColorFor(score),
+            BackgroundColor = FillFor(score),
             StrokeThickness = 0,
             StrokeShape = new RoundRectangle { CornerRadius = size * 0.28 },
             WidthRequest = size,
@@ -111,6 +148,8 @@ public static class RatingUi
                 VerticalOptions = LayoutOptions.Center
             }
         };
+        SemanticProperties.SetDescription(badge, Spoken(score));
+        return badge;
     }
 
     /// <summary>Small rounded tag such as "Current tenant".</summary>
@@ -147,7 +186,7 @@ public static class RatingUi
         {
             StrokeThickness = 0,
             StrokeShape = new RoundRectangle { CornerRadius = 5 },
-            BackgroundColor = ColorFor(score)
+            BackgroundColor = FillFor(score)
         }, 0);
 
         var grid = new Grid
@@ -170,8 +209,50 @@ public static class RatingUi
             HorizontalTextAlignment = TextAlignment.End,
             VerticalOptions = LayoutOptions.Center
         }, 2);
+        // Read as one sentence ("Maintenance: 3.5 out of 5") instead of three fragments.
+        SemanticProperties.SetDescription(grid, $"{StripEmoji(name)}: {Format(score)} out of 5");
         return grid;
     }
+
+    /// <summary>
+    /// Equal-width tiles that reflow to fit: as many columns as fit at <paramref name="minTileWidth"/>
+    /// (4 across on desktop, 2 on phones), without the negative margins that clip FlexLayout tiles.
+    /// </summary>
+    public static Grid TileGrid(IReadOnlyList<View> tiles, double minTileWidth = 150)
+    {
+        var grid = new Grid { ColumnSpacing = 10, RowSpacing = 10 };
+        foreach (var tile in tiles)
+            grid.Add(tile);
+
+        void Arrange(int columns)
+        {
+            columns = Math.Clamp(columns, 1, Math.Max(1, tiles.Count));
+            if (columns == grid.ColumnDefinitions.Count) return;
+            grid.ColumnDefinitions.Clear();
+            grid.RowDefinitions.Clear();
+            for (int c = 0; c < columns; c++)
+                grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            for (int r = 0; r < (tiles.Count + columns - 1) / columns; r++)
+                grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            for (int i = 0; i < tiles.Count; i++)
+            {
+                Grid.SetColumn(tiles[i], i % columns);
+                Grid.SetRow(tiles[i], i / columns);
+            }
+        }
+
+        Arrange(tiles.Count);
+        grid.SizeChanged += (_, _) =>
+        {
+            if (grid.Width > 0)
+                Arrange((int)((grid.Width + grid.ColumnSpacing) / (minTileWidth + grid.ColumnSpacing)));
+        };
+        return grid;
+    }
+
+    /// <summary>Drops leading emoji/icons from a caption so screen readers don't announce them.</summary>
+    public static string StripEmoji(string text) =>
+        new string(text.SkipWhile(c => !char.IsLetterOrDigit(c)).ToArray()).Trim();
 
     /// <summary>Friendly empty-state block with an emoji, title, message and optional action.</summary>
     public static View EmptyState(string emoji, string title, string message, string? actionText = null, Func<Task>? action = null)
@@ -200,7 +281,12 @@ public class StarRatingView : ContentView
 
     public static readonly BindableProperty CaptionProperty = BindableProperty.Create(
         nameof(Caption), typeof(string), typeof(StarRatingView), "",
-        propertyChanged: (b, _, n) => ((StarRatingView)b)._caption.Text = (string)n);
+        propertyChanged: (b, _, n) =>
+        {
+            var view = (StarRatingView)b;
+            view._caption.Text = (string)n;
+            view.UpdateStars(); // star descriptions include the caption
+        });
 
     public static readonly BindableProperty HintProperty = BindableProperty.Create(
         nameof(Hint), typeof(string), typeof(StarRatingView), "",
@@ -216,7 +302,7 @@ public class StarRatingView : ContentView
     private readonly Label _caption = new() { FontSize = 15, FontFamily = "OpenSansSemibold" };
     private readonly Label _hint = new() { FontSize = 12, IsVisible = false };
     private readonly Label _description = new() { FontSize = 13, VerticalOptions = LayoutOptions.Center, MinimumWidthRequest = 80 };
-    private readonly Label[] _stars = new Label[5];
+    private readonly Button[] _stars = new Button[5];
 
     public int Value
     {
@@ -244,12 +330,25 @@ public class StarRatingView : ContentView
         var starRow = new HorizontalStackLayout { Spacing = 2, VerticalOptions = LayoutOptions.Center };
         for (int i = 0; i < 5; i++)
         {
-            var star = new Label { Text = "★", FontSize = 30, Padding = new Thickness(2, 0) };
+            // Real buttons (not tappable text) so Tab reaches each star and Enter/Space picks it,
+            // and screen readers announce them as buttons.
+            var star = new Button
+            {
+                Text = "★",
+                FontSize = 30,
+                Padding = new Thickness(4, 0),
+                BackgroundColor = Colors.Transparent,
+                BorderWidth = 0,
+                CornerRadius = 8,
+                MinimumWidthRequest = 44,
+                MinimumHeightRequest = 44
+            };
             var rating = i + 1;
-            var tap = new TapGestureRecognizer();
-            tap.Tapped += (_, _) => Value = Value == rating ? 0 : rating; // tap the same star again to clear
-            star.GestureRecognizers.Add(tap);
-            SemanticProperties.SetDescription(star, $"{rating} star{(rating == 1 ? "" : "s")}");
+            star.Clicked += (_, _) =>
+            {
+                Value = Value == rating ? 0 : rating; // pick the same star again to clear
+                SemanticScreenReader.Announce($"{RatingUi.StripEmoji(Caption)}: {(Value == 0 ? "rating cleared" : $"{Value} of 5, {Descriptions[Value]}")}");
+            };
             _stars[i] = star;
             starRow.Add(star);
         }
@@ -328,12 +427,17 @@ public class StarRatingView : ContentView
 
     private void UpdateStars()
     {
+        var caption = RatingUi.StripEmoji(Caption);
         for (int i = 0; i < 5; i++)
         {
             if (i < Value)
                 _stars[i].TextColor = RatingUi.Star;
             else
-                _stars[i].Themed(Label.TextColorProperty, "BorderLight", "BorderDark");
+                _stars[i].Themed(Button.TextColorProperty, "StarEmptyLight", "StarEmptyDark");
+
+            var n = i + 1;
+            SemanticProperties.SetDescription(_stars[i],
+                $"{caption}: {n} of 5 star{(n == 1 ? "" : "s")}{(n == Value ? ", selected" : "")}");
         }
 
         _description.Text = Descriptions[Value];
