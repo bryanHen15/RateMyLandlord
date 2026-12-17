@@ -399,15 +399,15 @@
 
     <!-- ============ App-specific keyed styles ============ -->
 
-    <!-- Rounded white card with a soft shadow -->
+    <!-- Rounded white card with a soft, wide shadow -->
     <Style TargetType="Border" x:Key="Card">
         <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource SurfaceLight}, Dark={StaticResource SurfaceDark}}" />
         <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource BorderLight}, Dark={StaticResource BorderDark}}" />
         <Setter Property="StrokeThickness" Value="1" />
-        <Setter Property="StrokeShape" Value="RoundRectangle 16" />
-        <Setter Property="Padding" Value="20" />
+        <Setter Property="StrokeShape" Value="RoundRectangle 18" />
+        <Setter Property="Padding" Value="22" />
         <Setter Property="Shadow">
-            <Shadow Brush="Black" Opacity="0.06" Radius="14" Offset="0,4" />
+            <Shadow Brush="#0F172A" Opacity="0.05" Radius="24" Offset="0,6" />
         </Setter>
     </Style>
 
@@ -419,12 +419,12 @@
         <Setter Property="Padding" Value="12,2" />
     </Style>
 
-    <!-- Gradient page header -->
+    <!-- Page header: a soft blue tint fading into the page, with dark text (no heavy color banner). -->
     <Style TargetType="Border" x:Key="Hero">
-        <Setter Property="Background" Value="{StaticResource HeroBrush}" />
+        <Setter Property="Background" Value="{AppThemeBinding Light={StaticResource HeroLightBrush}, Dark={StaticResource HeroDarkBrush}}" />
         <Setter Property="StrokeThickness" Value="0" />
-        <Setter Property="StrokeShape" Value="RoundRectangle 0,0,28,28" />
-        <Setter Property="Padding" Value="28,28,28,32" />
+        <Setter Property="StrokeShape" Value="Rectangle" />
+        <Setter Property="Padding" Value="28,36,28,20" />
     </Style>
 
     <!-- Titles are real headings for screen readers (jump between them with heading navigation). -->
@@ -438,6 +438,56 @@
         <Setter Property="FontFamily" Value="OpenSansSemibold" />
         <Setter Property="FontSize" Value="19" />
         <Setter Property="SemanticProperties.HeadingLevel" Value="Level2" />
+    </Style>
+
+    <!-- Text and buttons inside the page header -->
+    <Style TargetType="Label" x:Key="HeroTitle" BasedOn="{StaticResource PageTitle}">
+        <Setter Property="FontSize" Value="32" />
+        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource TextLight}, Dark={StaticResource TextDark}}" />
+    </Style>
+
+    <Style TargetType="Label" x:Key="HeroSubtitle">
+        <Setter Property="FontSize" Value="15" />
+        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource MutedLight}, Dark={StaticResource MutedDark}}" />
+    </Style>
+
+    <!-- Small uppercase label above a header title, e.g. "PROPERTY" -->
+    <Style TargetType="Label" x:Key="HeroEyebrow">
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontFamily" Value="OpenSansSemibold" />
+        <Setter Property="CharacterSpacing" Value="2" />
+        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+    </Style>
+
+    <!-- Back / Share / Save pills in a header -->
+    <Style TargetType="Button" x:Key="HeroButton">
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="Padding" Value="14,4" />
+        <Setter Property="MinimumHeightRequest" Value="36" />
+        <Setter Property="CornerRadius" Value="18" />
+        <Setter Property="BorderWidth" Value="1" />
+        <Setter Property="BorderColor" Value="{AppThemeBinding Light={StaticResource BorderLight}, Dark={StaticResource BorderDark}}" />
+        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource SurfaceLight}, Dark={StaticResource SurfaceDark}}" />
+        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource TextLight}, Dark={StaticResource TextDark}}" />
+    </Style>
+
+    <!-- Header pill that is "on" (e.g. ♥ Saved) -->
+    <Style TargetType="Button" x:Key="HeroButtonActive" BasedOn="{StaticResource HeroButton}">
+        <Setter Property="FontFamily" Value="OpenSansSemibold" />
+        <Setter Property="BorderColor" Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource PrimaryTint}, Dark={StaticResource PrimaryTintDark}}" />
+        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource SecondaryDarkText}}" />
+    </Style>
+
+    <!-- White (or slate) card inside a header, e.g. the score card -->
+    <Style TargetType="Border" x:Key="HeroCard">
+        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource SurfaceLight}, Dark={StaticResource SurfaceDark}}" />
+        <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource BorderLight}, Dark={StaticResource BorderDark}}" />
+        <Setter Property="StrokeThickness" Value="1" />
+        <Setter Property="StrokeShape" Value="RoundRectangle 18" />
+        <Setter Property="Shadow">
+            <Shadow Brush="#0F172A" Opacity="0.06" Radius="24" Offset="0,6" />
+        </Setter>
     </Style>
 
     <Style TargetType="Label" x:Key="FieldLabel">

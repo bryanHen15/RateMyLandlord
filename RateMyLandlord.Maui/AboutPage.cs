@@ -15,11 +15,12 @@ public class AboutPage : ContentPage
 
         var hero = new Border { Style = RatingUi.Style("Hero") };
         var heroStack = new VerticalStackLayout { Spacing = 8, MaximumWidthRequest = 900 };
-        heroStack.Add(new Label { Text = "ℹ️  About Rate My Landlord", Style = RatingUi.Style("PageTitle"), TextColor = Colors.White });
+        heroStack.Add(new Label { Text = "ABOUT", Style = RatingUi.Style("HeroEyebrow") });
+        heroStack.Add(new Label { Text = "Rate My Landlord", Style = RatingUi.Style("HeroTitle") });
         heroStack.Add(new Label
         {
             Text = "Honest reviews from renters, next to the city's own records.",
-            FontSize = 15, TextColor = Colors.White, Opacity = 0.92
+            Style = RatingUi.Style("HeroSubtitle")
         });
         hero.Content = heroStack;
 
@@ -62,9 +63,9 @@ public class AboutPage : ContentPage
         var row = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap };
         foreach (var (theme, text) in new[]
                  {
-                     (AppTheme.Unspecified, "🖥️  Match system"),
                      (AppTheme.Light, "☀️  Light"),
-                     (AppTheme.Dark, "🌙  Dark")
+                     (AppTheme.Dark, "🌙  Dark"),
+                     (AppTheme.Unspecified, "🖥️  Match system")
                  })
         {
             var selected = theme == current;

@@ -70,9 +70,9 @@ public partial class LandlordPage : ContentPage
 
         // Hero score card
         ScoreLabel.Text = summary.ReviewCount == 0 ? "—" : RatingUi.Format(summary.OverallAverage);
-        ScoreLabel.TextColor = RatingUi.ColorOnWhite(summary.OverallAverage); // score card is always white
+        ScoreLabel.TextColor = RatingUi.ColorFor(summary.OverallAverage);
         VerdictLabel.Text = RatingUi.Verdict(summary.OverallAverage);
-        VerdictLabel.TextColor = RatingUi.ColorOnWhite(summary.OverallAverage);
+        VerdictLabel.TextColor = RatingUi.ColorFor(summary.OverallAverage);
         var reviewedCount = listed.Count(p => p.Reviews.Count > 0);
         ScoreCaptionLabel.Text = summary.ReviewCount == 0
             ? "No tenant reviews yet"
@@ -164,13 +164,14 @@ public partial class LandlordPage : ContentPage
 
     private static View HeroPill(string text) => new Border
     {
-        BackgroundColor = Color.FromArgb("#26FFFFFF"),
-        StrokeThickness = 0,
+        StrokeThickness = 1,
         StrokeShape = new RoundRectangle { CornerRadius = 12 },
         Padding = new Thickness(12, 5),
         Margin = new Thickness(0, 0, 8, 8),
-        Content = new Label { Text = text, FontSize = 13, TextColor = Colors.White }
-    };
+        Content = new Label { Text = text, FontSize = 13 }
+    }
+    .Themed(VisualElement.BackgroundColorProperty, "SurfaceLight", "SurfaceDark")
+    .ThemedBrush(Border.StrokeProperty, "BorderLight", "BorderDark");
 
     // ======================= NYC portfolio =======================
 

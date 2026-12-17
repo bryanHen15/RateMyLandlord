@@ -20,8 +20,8 @@ public partial class PropertyDetailPage : ContentPage
         // Header pill acts as a button: tap / Enter opens the landlord page, hover brightens it.
         A11y.MakeActivatable(LandlordPill, () => OpenLandlordAsync(_property.LandlordOrManager), hint: "Opens the landlord's page");
         var hover = new PointerGestureRecognizer();
-        hover.PointerEntered += (_, _) => LandlordPill.BackgroundColor = Color.FromArgb("#40FFFFFF");
-        hover.PointerExited += (_, _) => LandlordPill.BackgroundColor = Color.FromArgb("#26FFFFFF");
+        hover.PointerEntered += (_, _) => LandlordPill.ThemedBrush(Border.StrokeProperty, "Primary", "PrimaryDark");
+        hover.PointerExited += (_, _) => LandlordPill.ThemedBrush(Border.StrokeProperty, "BorderLight", "BorderDark");
         LandlordPill.GestureRecognizers.Add(hover);
 
         if (preloadedRecords is not null)
@@ -66,7 +66,7 @@ public partial class PropertyDetailPage : ContentPage
     {
         var saved = UserLists.IsSaved(_property.PropertyAddress);
         SaveButton.Text = saved ? "♥  Saved" : "♡  Save";
-        SaveButton.BackgroundColor = Color.FromArgb(saved ? "#55FFFFFF" : "#33FFFFFF");
+        SaveButton.Style = RatingUi.Style(saved ? "HeroButtonActive" : "HeroButton");
         SemanticProperties.SetDescription(SaveButton, saved ? "Saved. Remove from saved buildings" : "Save this building");
     }
 
@@ -422,9 +422,9 @@ public partial class PropertyDetailPage : ContentPage
         var summary = _property.GetSummary();
 
         ScoreLabel.Text = summary.ReviewCount == 0 ? "—" : RatingUi.Format(summary.OverallAverage);
-        ScoreLabel.TextColor = RatingUi.ColorOnWhite(summary.OverallAverage); // score card is always white
+        ScoreLabel.TextColor = RatingUi.ColorFor(summary.OverallAverage);
         VerdictLabel.Text = RatingUi.Verdict(summary.OverallAverage);
-        VerdictLabel.TextColor = RatingUi.ColorOnWhite(summary.OverallAverage);
+        VerdictLabel.TextColor = RatingUi.ColorFor(summary.OverallAverage);
         ReviewCountLabel.Text = summary.ReviewCount == 0 ? "No reviews yet" : $"out of 5 • {RatingUi.Plural(summary.ReviewCount, "review")}";
 
         BreakdownContainer.Children.Clear();

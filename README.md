@@ -15,7 +15,8 @@ A .NET MAUI app where renters rate landlords and buildings, backed by live NYC p
 - **Reviews**: star ratings, current/former tenant, "would you rent here again?", quick tags ("Pests", "Deposit returned"…), pros and cons. Property pages show the "would rent again" share and the most-mentioned tags. Reviews can be edited or deleted.
 - **Report** someone else's review for moderation (when shared reviews are on). One review per person per building.
 - **Saved** tab: tap "♡ Save" on any building to keep a shortlist while apartment hunting; recently viewed buildings appear there and as "Jump back in" chips on the Search tab.
-- **About** tab: appearance (match system / light / dark), how scores work, data sources, review rules and privacy.
+- **About** tab: appearance (light by default, dark, or match system), how scores work, data sources, review rules and privacy.
+- **Look**: clean light design with a blue accent (#2563EB): soft tinted page headers with dark text, white cards, and a slate (not black) dark mode. The window has its own title bar so it matches the app's theme on Windows and Mac.
 - **Accessibility**: colors meet WCAG AA contrast in both themes (status text ≥ 4.5:1, white on score badges ≥ 4.8:1, unfilled stars ≥ 3:1); page and section titles are real headings; badges, star rows, stat tiles and cards have spoken descriptions; the star rating is made of buttons (Tab + Enter/Space); on Windows, cards and links are keyboard focusable with a visible focus ring, and text fields get an indigo outline when focused.
 - **Share** a building's snapshot (rating plus red flags) to a group chat or email from the property page.
 - **Verified tenant badge (prototype)**: reviewers can attach a lease, utility bill, etc. Verified reviews count double. There's no server yet, so submissions stay "pending"; debug builds have demo Approve/Reject buttons.

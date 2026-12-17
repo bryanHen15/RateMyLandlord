@@ -16,11 +16,12 @@ public class SavedPage : ContentPage
 
         var hero = new Border { Style = RatingUi.Style("Hero") };
         var heroStack = new VerticalStackLayout { Spacing = 8, MaximumWidthRequest = 900 };
-        heroStack.Add(new Label { Text = "♥  Saved buildings", Style = RatingUi.Style("PageTitle"), TextColor = Colors.White });
+        heroStack.Add(new Label { Text = "YOUR SHORTLIST", Style = RatingUi.Style("HeroEyebrow") });
+        heroStack.Add(new Label { Text = "Saved buildings", Style = RatingUi.Style("HeroTitle") });
         heroStack.Add(new Label
         {
             Text = "Keep the places you're considering in one list, with their scores and violation warnings at a glance.",
-            FontSize = 15, TextColor = Colors.White, Opacity = 0.92
+            Style = RatingUi.Style("HeroSubtitle")
         });
         hero.Content = heroStack;
 

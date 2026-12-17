@@ -52,15 +52,6 @@ public static class RatingUi
         _ => Poor
     };
 
-    /// <summary>Text color for a score on an always-white surface (the header score cards), in either theme.</summary>
-    public static Color ColorOnWhite(double score) => score switch
-    {
-        <= 0 => Res("MutedLight"),
-        >= 4 => Res("GoodTextLight"),
-        >= 3 => Res("OkayTextLight"),
-        _ => Res("PoorTextLight")
-    };
-
     /// <summary>Solid fill for a score (badges, bars). White text on these is >= 4.8:1.</summary>
     public static Color FillFor(double score) => score switch
     {

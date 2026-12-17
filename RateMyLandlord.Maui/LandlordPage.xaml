@@ -9,37 +9,29 @@
     <ScrollView>
         <VerticalStackLayout Spacing="0">
 
-            <!-- Gradient header: landlord name, portfolio size, combined tenant score -->
+            <!-- Header: landlord name, portfolio size, combined tenant score -->
             <Border Style="{StaticResource Hero}">
                 <Grid x:Name="HeroGrid" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="20" MaximumWidthRequest="900">
                     <VerticalStackLayout Grid.Column="0" Spacing="8" VerticalOptions="Center">
                         <Button Text="‹  Back"
-                                FontSize="14"
-                                Padding="12,4"
-                                MinimumHeightRequest="32"
-                                CornerRadius="16"
+                                Style="{StaticResource HeroButton}"
                                 HorizontalOptions="Start"
-                                BackgroundColor="#33FFFFFF"
-                                TextColor="White"
-                                Margin="0,0,0,8"
+                                Margin="0,0,0,10"
+                                SemanticProperties.Description="Back"
                                 Clicked="OnBackClicked" />
-                        <Label Text="LANDLORD  ·  MANAGEMENT COMPANY" FontSize="12" FontFamily="OpenSansSemibold"
-                               TextColor="White" Opacity="0.92" CharacterSpacing="2" />
-                        <Label x:Name="NameLabel" Style="{StaticResource PageTitle}" TextColor="White" />
+                        <Label Text="LANDLORD  ·  MANAGEMENT COMPANY" Style="{StaticResource HeroEyebrow}" />
+                        <Label x:Name="NameLabel" Style="{StaticResource HeroTitle}" />
                         <FlexLayout x:Name="HeroStats" Wrap="Wrap" />
                     </VerticalStackLayout>
 
-                    <Border x:Name="ScoreCard" Grid.Column="1" BackgroundColor="White" StrokeThickness="0" StrokeShape="RoundRectangle 18"
+                    <Border x:Name="ScoreCard" Grid.Column="1" Style="{StaticResource HeroCard}"
                             Padding="22,16" WidthRequest="180" VerticalOptions="Center">
-                        <Border.Shadow>
-                            <Shadow Brush="Black" Opacity="0.18" Radius="18" Offset="0,6" />
-                        </Border.Shadow>
                         <VerticalStackLayout Spacing="2" HorizontalOptions="Center">
-                            <Label Text="TENANT RATING" FontSize="10" FontFamily="OpenSansSemibold" TextColor="#6B7280"
+                            <Label Text="TENANT RATING" Style="{StaticResource FieldLabel}" FontSize="10"
                                    CharacterSpacing="1" HorizontalOptions="Center" />
                             <Label x:Name="ScoreLabel" FontSize="40" FontFamily="OpenSansSemibold" HorizontalOptions="Center" />
                             <Label x:Name="VerdictLabel" FontSize="14" FontFamily="OpenSansSemibold" HorizontalOptions="Center" />
-                            <Label x:Name="ScoreCaptionLabel" FontSize="12" TextColor="#6B7280" HorizontalOptions="Center"
+                            <Label x:Name="ScoreCaptionLabel" Style="{StaticResource Muted}" FontSize="12" HorizontalOptions="Center"
                                    HorizontalTextAlignment="Center" />
                         </VerticalStackLayout>
                     </Border>

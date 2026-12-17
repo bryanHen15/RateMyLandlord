@@ -12,16 +12,27 @@
 
         protected override Window CreateWindow(IActivationState? activationState)
         {
-            return new Window(new AppShell());
+            var window = new Window(new AppShell());
+
+            // Our own title bar (Windows / Mac): the default one follows the *system* theme, which left
+            // white title text on a light frame when the app is Light and Windows is Dark.
+            var titleBar = new TitleBar { Title = "Rate My Landlord", HeightRequest = 34 };
+            titleBar.Themed(TitleBar.ForegroundColorProperty, "TextLight", "TextDark");
+            titleBar.Themed(VisualElement.BackgroundColorProperty, "SurfaceLight", "SurfaceDark");
+            window.TitleBar = titleBar;
+            return window;
         }
 
-        /// <summary>The Appearance choice from the About tab: Unspecified follows the system setting.</summary>
+        /// <summary>
+        /// The Appearance choice from the About tab. Light until the user picks something else;
+        /// Unspecified ("Match system") follows the device setting.
+        /// </summary>
         public static AppTheme SavedTheme
         {
             get
             {
-                try { return Enum.TryParse<AppTheme>(Preferences.Default.Get(ThemeKey, ""), out var t) ? t : AppTheme.Unspecified; }
-                catch (Exception) { return AppTheme.Unspecified; }
+                try { return Enum.TryParse<AppTheme>(Preferences.Default.Get(ThemeKey, ""), out var t) ? t : AppTheme.Light; }
+                catch (Exception) { return AppTheme.Light; }
             }
         }
 
