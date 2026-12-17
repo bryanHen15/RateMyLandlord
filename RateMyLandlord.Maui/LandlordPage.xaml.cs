@@ -67,13 +67,12 @@ public partial class LandlordPage : ContentPage
         var listed = ListedProperties();
         var combined = new LandlordProperty(_name, "") { Reviews = listed.SelectMany(p => p.Reviews).ToList() };
         var summary = combined.GetSummary();
-        var color = RatingUi.ColorFor(summary.OverallAverage);
 
         // Hero score card
         ScoreLabel.Text = summary.ReviewCount == 0 ? "—" : RatingUi.Format(summary.OverallAverage);
-        ScoreLabel.TextColor = color;
+        ScoreLabel.TextColor = RatingUi.ColorFor(summary.OverallAverage);
         VerdictLabel.Text = RatingUi.Verdict(summary.OverallAverage);
-        VerdictLabel.TextColor = color;
+        VerdictLabel.TextColor = RatingUi.ColorFor(summary.OverallAverage);
         var reviewedCount = listed.Count(p => p.Reviews.Count > 0);
         ScoreCaptionLabel.Text = summary.ReviewCount == 0
             ? "No tenant reviews yet"
@@ -165,13 +164,14 @@ public partial class LandlordPage : ContentPage
 
     private static View HeroPill(string text) => new Border
     {
-        BackgroundColor = Color.FromArgb("#26FFFFFF"),
-        StrokeThickness = 0,
+        StrokeThickness = 1,
         StrokeShape = new RoundRectangle { CornerRadius = 12 },
         Padding = new Thickness(12, 5),
         Margin = new Thickness(0, 0, 8, 8),
-        Content = new Label { Text = text, FontSize = 13, TextColor = Colors.White }
-    };
+        Content = new Label { Text = text, FontSize = 13 }
+    }
+    .Themed(VisualElement.BackgroundColorProperty, "SurfaceLight", "SurfaceDark")
+    .ThemedBrush(Border.StrokeProperty, "BorderLight", "BorderDark");
 
     // ======================= NYC portfolio =======================
 
@@ -188,7 +188,7 @@ public partial class LandlordPage : ContentPage
         PortfolioContainer.Children.Clear();
         PortfolioContainer.Add(PortfolioHeader());
         var loading = new HorizontalStackLayout { Spacing = 12 };
-        loading.Add(new ActivityIndicator { IsRunning = true, WidthRequest = 22, HeightRequest = 22, Color = RatingUi.Res("Primary") });
+        loading.Add(new ActivityIndicator { IsRunning = true, WidthRequest = 22, HeightRequest = 22, Color = RatingUi.Brand });
         loading.Add(RatingUi.Muted(message));
         PortfolioContainer.Add(loading);
     }
@@ -257,17 +257,14 @@ public partial class LandlordPage : ContentPage
         }
 
         // Headline numbers
-        var tiles = new Grid
-        {
-            ColumnDefinitions = [new(GridLength.Star), new(GridLength.Star), new(GridLength.Star), new(GridLength.Star)],
-            ColumnSpacing = 10
-        };
-        tiles.Add(StatTile($"{p.Buildings.Count:N0}", "Registered buildings", RatingUi.Res("Primary")), 0);
-        tiles.Add(StatTile($"{p.OpenC:N0}", "Open: immediately hazardous", p.OpenC > 0 ? RatingUi.Poor : RatingUi.Good), 1);
-        tiles.Add(StatTile($"{p.OpenB:N0}", "Open: hazardous", p.OpenB > 0 ? RatingUi.Okay : RatingUi.Good), 2);
-        tiles.Add(StatTile(p.HazardousPerBuilding.ToString("0.0"), "Hazardous per building (avg)",
-            p.HazardousPerBuilding >= 5 ? RatingUi.Poor : p.HazardousPerBuilding >= 1 ? RatingUi.Okay : RatingUi.Good), 3);
-        PortfolioContainer.Add(tiles);
+        PortfolioContainer.Add(RatingUi.TileGrid(
+        [
+            StatTile($"{p.Buildings.Count:N0}", "Registered buildings", RatingUi.Res(RatingUi.IsDark ? "PrimaryDark" : "Primary")),
+            StatTile($"{p.OpenC:N0}", "Open: immediately hazardous", p.OpenC > 0 ? RatingUi.Poor : RatingUi.Good),
+            StatTile($"{p.OpenB:N0}", "Open: hazardous", p.OpenB > 0 ? RatingUi.Okay : RatingUi.Good),
+            StatTile(p.HazardousPerBuilding.ToString("0.0"), "Hazardous per building (avg)",
+                p.HazardousPerBuilding >= 5 ? RatingUi.Poor : p.HazardousPerBuilding >= 1 ? RatingUi.Okay : RatingUi.Good)
+        ]));
 
         PortfolioContainer.Add(HealthBar(p));
 
@@ -452,11 +449,15 @@ public partial class LandlordPage : ContentPage
         }
         .Themed(VisualElement.BackgroundColorProperty, "SurfaceLight", "SurfaceDark")
         .ThemedBrush(Border.StrokeProperty, "BorderLight", "BorderDark");
+        var spoken = $"{b.Address}. " +
+                     (b.OpenTotal == 0 ? "No open HPD violations"
+                         : $"{b.OpenC} immediately hazardous, {b.OpenB} hazardous and {b.OpenA} minor violations open") +
+                     (summary is { ReviewCount: > 0 } ? $". {RatingUi.Spoken(summary.OverallAverage, summary.ReviewCount)}" : "");
         return PropertyCards.MakeClickable(card, () =>
         {
             var property = PropertyStore.FindByAddress(b.Address) ?? new LandlordProperty(_name, b.Address);
             return Navigation.PushAsync(new PropertyDetailPage(property));
-        });
+        }, spoken, "Opens building details");
     }
 
     private static View SeverityDot(PortfolioBuilding b)

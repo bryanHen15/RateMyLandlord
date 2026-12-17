@@ -12,7 +12,31 @@ public partial class MainPage : ContentPage
         BuildSortChips();
         // Shared reviews arrive in the background; redraw when they do.
         PropertyStore.Changed += () => MainThread.BeginInvokeOnMainThread(RenderProperties);
+        UserLists.Changed += () => MainThread.BeginInvokeOnMainThread(RenderRecent);
     }
+
+    /// <summary>"Jump back in" chips for the last few buildings opened, saved ones marked with ♥.</summary>
+    private void RenderRecent()
+    {
+        var recent = UserLists.Recent.Take(5).ToList();
+        RecentSection.IsVisible = recent.Count > 0 && string.IsNullOrWhiteSpace(SearchEntry.Text);
+        RecentChips.Children.Clear();
+        foreach (var building in recent)
+        {
+            var saved = UserLists.IsSaved(building.Address);
+            var chip = new Button
+            {
+                Text = $"{(saved ? "♥" : "🕘")}  {Shorten(building.Address)}",
+                Style = RatingUi.Style("Chip"),
+                Margin = new Thickness(0, 0, 8, 8)
+            };
+            SemanticProperties.SetDescription(chip, $"Recently viewed: {building.Address}{(saved ? ", saved" : "")}");
+            chip.Clicked += async (_, _) => await Navigation.PushAsync(new PropertyDetailPage(UserLists.Open(building)));
+            RecentChips.Add(chip);
+        }
+    }
+
+    private static string Shorten(string address) => address.Length <= 32 ? address : address[..30].TrimEnd(' ', ',') + "…";
 
     protected override void OnAppearing()
     {
@@ -57,6 +81,7 @@ public partial class MainPage : ContentPage
 
         var query = SearchEntry.Text?.Trim() ?? "";
         ClearButton.IsVisible = query.Length > 0;
+        RenderRecent();
 
         var all = PropertyStore.Properties;
         StatsLabel.Text = $"{all.Count} propert{(all.Count == 1 ? "y" : "ies")}  •  " +
@@ -166,7 +191,7 @@ public partial class MainPage : ContentPage
     {
         buttons.IsVisible = false;
         status.Children.Clear();
-        status.Add(new ActivityIndicator { IsRunning = true, WidthRequest = 22, HeightRequest = 22, Color = RatingUi.Res("Primary") });
+        status.Add(new ActivityIndicator { IsRunning = true, WidthRequest = 22, HeightRequest = 22, Color = RatingUi.Brand });
         status.Add(RatingUi.Muted("Searching NYC housing records… this can take a few seconds."));
         status.IsVisible = true;
 

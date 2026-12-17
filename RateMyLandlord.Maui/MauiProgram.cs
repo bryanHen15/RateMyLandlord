@@ -5,6 +5,7 @@ namespace RateMyLandlord.Maui
 {
     public static class MauiProgram
     {
+
         public static MauiApp CreateMauiApp()
         {
             var builder = MauiApp.CreateBuilder();
@@ -17,6 +18,7 @@ namespace RateMyLandlord.Maui
                 });
 
             RemoveNativeInputChrome();
+            AddKeyboardAccessibility();
 
 #if DEBUG
             builder.Logging.AddDebug();
@@ -75,7 +77,65 @@ namespace RateMyLandlord.Maui
             });
         }
 
+        /// <summary>
+        /// 1. Cards/pills/links registered with <see cref="A11y.MakeActivatable{T}"/> become Tab stops on
+        ///    Windows that Enter or Space activates, with the system focus rectangle.
+        /// 2. Text fields lost their native focus outline (see above), so their rounded frame turns
+        ///    indigo while they have keyboard focus, on every platform.
+        /// </summary>
+        private static void AddKeyboardAccessibility()
+        {
+            ViewHandler.ViewMapper.AppendToMapping("KeyboardActivate", (handler, view) =>
+            {
 #if WINDOWS
+                if (view is View v && A11y.TryGetAction(v, out var action) && action is not null &&
+                    handler.PlatformView is Microsoft.UI.Xaml.UIElement element && WiredForKeys.Add(element))
+                {
+                    element.IsTabStop = true;
+                    element.UseSystemFocusVisuals = true;
+                    element.KeyDown += (_, e) =>
+                    {
+                        if (e.Key is Windows.System.VirtualKey.Enter or Windows.System.VirtualKey.Space)
+                        {
+                            e.Handled = true;
+                            _ = action();
+                        }
+                    };
+                }
+#endif
+            });
+
+            EntryHandler.Mapper.AppendToMapping("FocusFrame", (_, view) => HighlightFrameOnFocus(view as VisualElement));
+            EditorHandler.Mapper.AppendToMapping("FocusFrame", (_, view) => HighlightFrameOnFocus(view as VisualElement));
+            PickerHandler.Mapper.AppendToMapping("FocusFrame", (_, view) => HighlightFrameOnFocus(view as VisualElement));
+        }
+
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, object> FocusWired = new();
+
+        private static void HighlightFrameOnFocus(VisualElement? input)
+        {
+            if (input is null || FocusWired.TryGetValue(input, out _))
+                return;
+            FocusWired.Add(input, new object());
+
+            input.Focused += (_, _) =>
+            {
+                if (input.Parent is Border frame)
+                {
+                    frame.StrokeThickness = 2;
+                    frame.ThemedBrush(Border.StrokeProperty, "Primary", "PrimaryDark");
+                }
+            };
+            input.Unfocused += (_, _) =>
+            {
+                if (input.Parent is Border frame)
+                    frame.StrokeThickness = 0;
+            };
+        }
+
+#if WINDOWS
+        private static readonly HashSet<Microsoft.UI.Xaml.UIElement> WiredForKeys = new(ReferenceEqualityComparer.Instance);
+
         private static void StripWindowsTextBox(Microsoft.UI.Xaml.Controls.TextBox textBox)
         {
             textBox.BorderThickness = new Microsoft.UI.Xaml.Thickness(0);

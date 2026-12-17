@@ -6,48 +6,59 @@
     <!-- Note: For Android please see also Platforms\Android\Resources\values\colors.xml -->
 
     <!-- Brand -->
-    <Color x:Key="Primary">#4F46E5</Color>          <!-- indigo 600 -->
-    <Color x:Key="PrimaryDark">#818CF8</Color>      <!-- indigo 400, used as primary in dark mode -->
-    <Color x:Key="PrimaryDarkText">#0F1115</Color>
-    <Color x:Key="PrimaryDeep">#3730A3</Color>      <!-- gradient end -->
-    <Color x:Key="PrimaryTint">#EEF2FF</Color>      <!-- light chip / selected background -->
-    <Color x:Key="PrimaryTintDark">#272B4A</Color>
-    <Color x:Key="Secondary">#E0E7FF</Color>
-    <Color x:Key="SecondaryDarkText">#A5B4FC</Color>
-    <Color x:Key="Tertiary">#3730A3</Color>
+    <Color x:Key="Primary">#2563EB</Color>          <!-- blue 600: 5.2:1 on white, white text 5.2:1 -->
+    <Color x:Key="PrimaryDark">#60A5FA</Color>      <!-- blue 400, primary in dark mode -->
+    <Color x:Key="PrimaryDarkText">#0B1220</Color>
+    <Color x:Key="PrimaryDeep">#1D4ED8</Color>
+    <Color x:Key="PrimaryTint">#EFF6FF</Color>      <!-- light chip / selected background -->
+    <Color x:Key="PrimaryTintDark">#1E3A5F</Color>
+    <Color x:Key="Secondary">#DBEAFE</Color>
+    <Color x:Key="SecondaryDarkText">#93C5FD</Color>
+    <Color x:Key="Tertiary">#1D4ED8</Color>
     <Color x:Key="Accent">#F59E0B</Color>           <!-- star amber -->
 
     <!-- Surfaces & text -->
-    <Color x:Key="PageLight">#F5F6FA</Color>
-    <Color x:Key="PageDark">#0F1115</Color>
+    <Color x:Key="PageLight">#F8FAFC</Color>
+    <Color x:Key="PageDark">#172033</Color>          <!-- soft slate, not black -->
     <Color x:Key="SurfaceLight">#FFFFFF</Color>
-    <Color x:Key="SurfaceDark">#1A1D24</Color>
-    <Color x:Key="InputLight">#F3F4F6</Color>
-    <Color x:Key="InputDark">#242833</Color>
-    <Color x:Key="BorderLight">#E5E7EB</Color>
-    <Color x:Key="BorderDark">#2A2F3A</Color>
-    <Color x:Key="TextLight">#111827</Color>
-    <Color x:Key="TextDark">#F3F4F6</Color>
-    <Color x:Key="MutedLight">#6B7280</Color>
-    <Color x:Key="MutedDark">#9CA3AF</Color>
+    <Color x:Key="SurfaceDark">#1F2A3D</Color>
+    <Color x:Key="InputLight">#F1F5F9</Color>
+    <Color x:Key="InputDark">#2A3750</Color>
+    <Color x:Key="BorderLight">#E2E8F0</Color>
+    <Color x:Key="BorderDark">#33415A</Color>
+    <Color x:Key="TextLight">#0F172A</Color>
+    <Color x:Key="TextDark">#F1F5F9</Color>
+    <Color x:Key="MutedLight">#475569</Color>       <!-- slate 600: 6.9:1 on input gray, 7.6:1 on white -->
+    <Color x:Key="MutedDark">#A3B1C6</Color>
+    <Color x:Key="StarEmptyLight">#8A929F</Color>   <!-- unfilled stars: 3:1 against cards (WCAG non-text) -->
+    <Color x:Key="StarEmptyDark">#7C879B</Color>
 
-    <!-- Rating scale -->
-    <Color x:Key="RatingGood">#16A34A</Color>
-    <Color x:Key="RatingOkay">#D97706</Color>
-    <Color x:Key="RatingPoor">#DC2626</Color>
+    <!-- Rating scale.
+         Rating* are FILLS (badges, bars, dots) and carry white text at >= 5:1.
+         *TextLight / *TextDark are for colored TEXT on surfaces and tints, >= 4.5:1 in each theme. -->
+    <Color x:Key="RatingGood">#15803D</Color>
+    <Color x:Key="RatingOkay">#B45309</Color>
+    <Color x:Key="RatingPoor">#B91C1C</Color>
+    <Color x:Key="RatingNone">#6B7280</Color>
+    <Color x:Key="GoodTextLight">#15803D</Color>
+    <Color x:Key="GoodTextDark">#4ADE80</Color>
+    <Color x:Key="OkayTextLight">#B45309</Color>
+    <Color x:Key="OkayTextDark">#FBBF24</Color>
+    <Color x:Key="PoorTextLight">#B91C1C</Color>
+    <Color x:Key="PoorTextDark">#F87171</Color>
     <Color x:Key="GoodTintLight">#ECFDF3</Color>
-    <Color x:Key="GoodTintDark">#132A1D</Color>
+    <Color x:Key="GoodTintDark">#163828</Color>
     <Color x:Key="OkayTintLight">#FFF7E6</Color>
-    <Color x:Key="OkayTintDark">#2E2412</Color>
+    <Color x:Key="OkayTintDark">#3A2E12</Color>
     <Color x:Key="PoorTintLight">#FEF2F2</Color>
-    <Color x:Key="PoorTintDark">#2E1616</Color>
+    <Color x:Key="PoorTintDark">#3D1F24</Color>
 
     <!-- Template colors still referenced by Styles.xaml -->
     <Color x:Key="White">White</Color>
     <Color x:Key="Black">Black</Color>
-    <Color x:Key="Magenta">#4F46E5</Color>
-    <Color x:Key="MidnightBlue">#1E1B4B</Color>
-    <Color x:Key="OffBlack">#0F1115</Color>
+    <Color x:Key="Magenta">#2563EB</Color>
+    <Color x:Key="MidnightBlue">#0F172A</Color>
+    <Color x:Key="OffBlack">#172033</Color>
 
     <Color x:Key="Gray100">#E1E1E1</Color>
     <Color x:Key="Gray200">#C8C8C8</Color>
@@ -73,9 +84,19 @@
     <SolidColorBrush x:Key="Gray900Brush" Color="{StaticResource Gray900}"/>
     <SolidColorBrush x:Key="Gray950Brush" Color="{StaticResource Gray950}"/>
 
-    <!-- Header gradient -->
+    <!-- Page headers: soft tint fading into the page (light), slate (dark). Dark text on both. -->
+    <LinearGradientBrush x:Key="HeroLightBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#EAF2FE" Offset="0.0" />
+        <GradientStop Color="#F8FAFC" Offset="1.0" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="HeroDarkBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#22304A" Offset="0.0" />
+        <GradientStop Color="#172033" Offset="1.0" />
+    </LinearGradientBrush>
+
+    <!-- Accent gradient (avatars, small highlights) -->
     <LinearGradientBrush x:Key="HeroBrush" StartPoint="0,0" EndPoint="1,1">
-        <GradientStop Color="#4F46E5" Offset="0.0" />
-        <GradientStop Color="#7C3AED" Offset="1.0" />
+        <GradientStop Color="#2563EB" Offset="0.0" />
+        <GradientStop Color="#1D4ED8" Offset="1.0" />
     </LinearGradientBrush>
 </ResourceDictionary>

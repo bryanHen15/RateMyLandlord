@@ -12,7 +12,11 @@
             ContentTemplate="{DataTemplate local:MainPage}"
             Route="SearchPage" />
         <ShellContent
-            Title="Add / Review"
+            Title="Saved"
+            ContentTemplate="{DataTemplate local:SavedPage}"
+            Route="SavedPage" />
+        <ShellContent
+            Title="Write a review"
             ContentTemplate="{DataTemplate local:AddReviewPage}"
             Route="AddReviewPage" />
         <ShellContent

@@ -15,15 +15,17 @@ public class AboutPage : ContentPage
 
         var hero = new Border { Style = RatingUi.Style("Hero") };
         var heroStack = new VerticalStackLayout { Spacing = 8, MaximumWidthRequest = 900 };
-        heroStack.Add(new Label { Text = "ℹ️  About Rate My Landlord", Style = RatingUi.Style("PageTitle"), TextColor = Colors.White });
+        heroStack.Add(new Label { Text = "ABOUT", Style = RatingUi.Style("HeroEyebrow") });
+        heroStack.Add(new Label { Text = "Rate My Landlord", Style = RatingUi.Style("HeroTitle") });
         heroStack.Add(new Label
         {
             Text = "Honest reviews from renters, next to the city's own records.",
-            FontSize = 15, TextColor = Colors.White, Opacity = 0.88
+            Style = RatingUi.Style("HeroSubtitle")
         });
         hero.Content = heroStack;
 
         var body = new VerticalStackLayout { Padding = new Thickness(24, 24, 24, 32), Spacing = 16, MaximumWidthRequest = 948 };
+        body.Add(AppearanceSection());
         body.Add(Section("⭐  How scores work",
             "Each review rates maintenance, communication, habitability and lease fairness from 1 to 5. " +
             "A building's score is the average, and reviews from verified tenants count double. " +
@@ -49,6 +51,42 @@ public class AboutPage : ContentPage
         page.Add(hero);
         page.Add(body);
         Content = new ScrollView { Content = page };
+    }
+
+    /// <summary>System / Light / Dark. Text size follows the device's own accessibility setting.</summary>
+    private static View AppearanceSection()
+    {
+        var stack = new VerticalStackLayout { Spacing = 10 };
+        stack.Add(new Label { Text = "🎨  Appearance", Style = RatingUi.Style("SectionTitle") });
+
+        var current = App.SavedTheme;
+        var row = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap };
+        foreach (var (theme, text) in new[]
+                 {
+                     (AppTheme.Light, "☀️  Light"),
+                     (AppTheme.Dark, "🌙  Dark"),
+                     (AppTheme.Unspecified, "🖥️  Match system")
+                 })
+        {
+            var selected = theme == current;
+            var chip = new Button
+            {
+                Text = text,
+                Style = RatingUi.Style(selected ? "ChipSelected" : "Chip"),
+                Margin = new Thickness(0, 0, 8, 8)
+            };
+            SemanticProperties.SetDescription(chip, $"{RatingUi.StripEmoji(text)} theme{(selected ? ", selected" : "")}");
+            chip.Clicked += async (_, _) =>
+            {
+                if (theme != App.SavedTheme)
+                    await App.ApplyThemeAsync(theme, "//AboutPage");
+            };
+            row.Add(chip);
+        }
+        stack.Add(row);
+        stack.Add(RatingUi.Muted(
+            "Text size follows your device's accessibility settings. Colors are chosen to meet WCAG AA contrast in both themes.", 13));
+        return RatingUi.Card(stack);
     }
 
     private static View Section(string title, string text, (string Label, string Url)? link = null)
