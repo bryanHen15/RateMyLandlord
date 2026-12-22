@@ -9,9 +9,10 @@ public partial class PropertyDetailPage : ContentPage
     private bool _recordsRequested;
     private RecordScope _scope = RecordScope.Lot;
     private PublicRecordReport? _report;
+    private NjPropertyReport? _njReport;
 
     /// <param name="preloadedRecords">Report already fetched by a search lookup, so we don't fetch twice.</param>
-    public PropertyDetailPage(LandlordProperty property, PublicRecordReport? preloadedRecords = null)
+    public PropertyDetailPage(LandlordProperty property, LookupResult? preloadedRecords = null)
     {
         InitializeComponent();
         SizeChanged += (_, _) => RatingUi.StackWhenNarrow(HeroGrid, ScoreCard, Width);
@@ -24,11 +25,16 @@ public partial class PropertyDetailPage : ContentPage
         hover.PointerExited += (_, _) => LandlordPill.ThemedBrush(Border.StrokeProperty, "BorderLight", "BorderDark");
         LandlordPill.GestureRecognizers.Add(hover);
 
-        if (preloadedRecords is not null)
+        if (preloadedRecords?.Nyc is { } nyc)
         {
             _recordsRequested = true;
-            _scope = preloadedRecords.Scope;
-            RenderPublicRecords(preloadedRecords);
+            _scope = nyc.Scope;
+            RenderPublicRecords(nyc);
+        }
+        else if (preloadedRecords?.Nj is { } nj)
+        {
+            _recordsRequested = true;
+            RenderNewJerseyRecords(nj);
         }
     }
 
@@ -80,10 +86,14 @@ public partial class PropertyDetailPage : ContentPage
     private async void OnViewLandlordClicked(object? sender, EventArgs e) =>
         await OpenLandlordAsync(_property.LandlordOrManager);
 
-    /// <summary>Placeholder used when a building was looked up but HPD has no registered landlord.</summary>
+    /// <summary>False for the placeholders used when a building was looked up but the records name no landlord.</summary>
     private bool HasKnownLandlord =>
         !string.IsNullOrWhiteSpace(_property.LandlordOrManager) &&
-        !_property.LandlordOrManager.Equals("Landlord not registered", StringComparison.OrdinalIgnoreCase);
+        !_property.LandlordOrManager.Equals("Landlord not registered", StringComparison.OrdinalIgnoreCase) &&
+        !IsUnknownNewJerseyLandlord;
+
+    private bool IsUnknownNewJerseyLandlord =>
+        _property.LandlordOrManager.Equals(NjPublicRecords.UnknownLandlord, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>"About the landlord" card: initials, name, and how they rate across all their properties in the app.</summary>
     private void RenderLandlordCard()
@@ -108,7 +118,9 @@ public partial class PropertyDetailPage : ContentPage
 
         LandlordCardSummary.Text = combined.ReviewCount == 0
             ? others == 0
-                ? "No tenant reviews yet. See their other NYC buildings and violation history."
+                ? AddressRegion.IsNewJersey(_property.PropertyAddress)
+                    ? "No tenant reviews yet."
+                    : "No tenant reviews yet. See their other NYC buildings and violation history."
                 : $"{others} other propert{(others == 1 ? "y" : "ies")} on Rate My Landlord · no reviews yet"
             : $"★ {RatingUi.Format(combined.OverallAverage)} {RatingUi.Verdict(combined.OverallAverage).ToLowerInvariant()} across " +
               $"{RatingUi.Plural(combined.ReviewCount, "review")}" +
@@ -126,7 +138,7 @@ public partial class PropertyDetailPage : ContentPage
         return Navigation.PushAsync(new LandlordPage(name, registered));
     }
 
-    // ---------- NYC public records ----------
+    // ---------- Public records ----------
 
     private async Task LoadPublicRecordsAsync()
     {
@@ -134,39 +146,48 @@ public partial class PropertyDetailPage : ContentPage
         PublicRecordsContainer.Add(PublicRecordsHeader());
         var loading = new HorizontalStackLayout { Spacing = 12 };
         loading.Add(new ActivityIndicator { IsRunning = true, WidthRequest = 22, HeightRequest = 22, Color = RatingUi.Brand });
-        loading.Add(RatingUi.Muted("Checking NYC housing records… this can take a few seconds."));
+        loading.Add(RatingUi.Muted("Checking public records… this can take a few seconds."));
         PublicRecordsContainer.Add(loading);
 
         try
         {
-            var report = await NycPublicRecords.GetReportAsync(_property.PropertyAddress, _scope);
-            if (report is null)
+            var result = await PublicRecordLookup.FindAsync(_property.PropertyAddress, _scope);
+            if (!result.Found)
             {
                 PublicRecordsContainer.Children.Clear();
                 PublicRecordsContainer.Add(PublicRecordsHeader());
                 PublicRecordsContainer.Add(RatingUi.Muted(
-                    "We couldn't match this address to an NYC building. Public records are currently available for New York City addresses " +
-                    "that include a street number (e.g. \"89-14 Parsons Blvd, Queens\")."));
+                    "We couldn't match this address to a building. Public records cover New York City and New Jersey addresses that include a " +
+                    "street number and the borough or town (e.g. \"89-14 Parsons Blvd, Queens\" or \"115 Bloomfield St, Hoboken, NJ\")."));
                 return;
             }
-            RenderPublicRecords(report);
+            if (result.Nj is { } nj)
+                RenderNewJerseyRecords(nj);
+            else if (result.Nyc is { } nyc)
+                RenderPublicRecords(nyc);
         }
         catch (Exception)
         {
             PublicRecordsContainer.Children.Clear();
             PublicRecordsContainer.Add(PublicRecordsHeader());
-            PublicRecordsContainer.Add(RatingUi.Muted("Couldn't reach NYC Open Data. Check your internet connection."));
+            PublicRecordsContainer.Add(RatingUi.Muted("Couldn't reach the public records. Check your internet connection."));
             var retry = new Button { Text = "Try again", Style = RatingUi.Style("SecondaryButton"), HorizontalOptions = LayoutOptions.Start };
             retry.Clicked += async (_, _) => await LoadPublicRecordsAsync();
             PublicRecordsContainer.Add(retry);
         }
     }
 
-    private static View PublicRecordsHeader()
+    /// <param name="newJersey">Null before we know which records apply.</param>
+    private static View PublicRecordsHeader(bool? newJersey = null)
     {
         var stack = new VerticalStackLayout { Spacing = 2 };
-        stack.Add(new Label { Text = "🏛️  NYC public records", Style = RatingUi.Style("SectionTitle") });
-        stack.Add(RatingUi.Muted("Official HPD violations, 311 complaints, evictions, lawsuits and bedbug reports", 13));
+        stack.Add(new Label { Text = newJersey switch { true => "🏛️  New Jersey public records", false => "🏛️  NYC public records", _ => "🏛️  Public records" }, Style = RatingUi.Style("SectionTitle") });
+        stack.Add(RatingUi.Muted(newJersey switch
+        {
+            true => "Address and building facts from the state's tax parcel data",
+            false => "Official HPD violations, 311 complaints, evictions, lawsuits and bedbug reports",
+            _ => "New York City housing records and New Jersey building facts"
+        }, 13));
         return stack;
     }
 
@@ -204,7 +225,7 @@ public partial class PropertyDetailPage : ContentPage
         // "Just this building" only differs from the lot view when the lot has several buildings.
         var buildingOnly = report.Scope == RecordScope.Building && report.BuildingsOnLot > 1;
         PublicRecordsContainer.Children.Clear();
-        PublicRecordsContainer.Add(PublicRecordsHeader());
+        PublicRecordsContainer.Add(PublicRecordsHeader(newJersey: false));
 
         if (report.BuildingsOnLot > 1)
             PublicRecordsContainer.Add(ScopeToggle(report));
@@ -303,6 +324,46 @@ public partial class PropertyDetailPage : ContentPage
             "Public records show reported problems, not tenant opinions.", 11));
     }
 
+    /// <summary>NJ building facts, and a plain statement of what the state doesn't publish so a short card isn't read as a clean record.</summary>
+    private void RenderNewJerseyRecords(NjPropertyReport report)
+    {
+        _njReport = report;
+        PublicRecordsContainer.Children.Clear();
+        PublicRecordsContainer.Add(PublicRecordsHeader(newJersey: true));
+
+        if (report.Facts is { HasDetails: true } facts)
+        {
+            var tiles = new List<View>();
+            if (facts.YearBuilt is { } year) tiles.Add(StatTile(year.ToString(), "Year built", RatingUi.ColorFor(0)));
+            if (facts.Homes is { } homes) tiles.Add(StatTile(homes.ToString(), "Homes on this lot", RatingUi.ColorFor(0)));
+            if (tiles.Count > 0)
+                PublicRecordsContainer.Add(RatingUi.TileGrid(tiles));
+            if (facts.PropertyType is { } type)
+                PublicRecordsContainer.Add(new Label { Text = $"Property type: {type}", FontSize = 14 });
+        }
+        else if (report.FactsFailed)
+        {
+            PublicRecordsContainer.Add(RatingUi.Muted("The address matched, but we couldn't load its building facts. Check your internet connection."));
+            var retry = new Button { Text = "Try again", Style = RatingUi.Style("SecondaryButton"), HorizontalOptions = LayoutOptions.Start };
+            retry.Clicked += async (_, _) => await LoadPublicRecordsAsync();
+            PublicRecordsContainer.Add(retry);
+        }
+        else
+        {
+            PublicRecordsContainer.Add(RatingUi.Muted(report.Building.IsExact
+                ? "The address matched, but the state's records have no building facts for it."
+                : "The street and town matched, but the exact building isn't in the state's address list, so there are no building facts to show."));
+        }
+
+        PublicRecordsContainer.Add(RatingUi.Muted(
+            "Owner names and housing violations aren't available here: New Jersey removes owner names from this data, " +
+            "and we don't have a statewide source for violations.", 13));
+
+        var lot = report.Facts is { } f ? $" (block {f.Block}, lot {f.Lot})" : "";
+        PublicRecordsContainer.Add(RatingUi.Muted(
+            $"Matched to {report.Building.MatchedTo}{lot}. Source: NJ Office of Information Technology, Office of GIS.", 11));
+    }
+
     /// <summary>Evictions, HPD lawsuits, harassment findings and bedbugs: what renters ask about before signing.</summary>
     private static View RedFlagsSection(TenantRedFlags f, bool lotWide)
     {
@@ -395,7 +456,7 @@ public partial class PropertyDetailPage : ContentPage
             await Share.Default.RequestAsync(new ShareTextRequest
             {
                 Title = $"Rate My Landlord: {_property.PropertyAddress}",
-                Text = ShareText.ForBuilding(_property, _report)
+                Text = ShareText.ForBuilding(_property, _report, _njReport)
             });
         }
         catch (Exception)
@@ -405,7 +466,23 @@ public partial class PropertyDetailPage : ContentPage
     }
 
     private async void OnWriteReviewClicked(object? sender, EventArgs e) =>
+        await WriteReviewAsync();
+
+    /// <summary>NJ records don't name the landlord, so ask before the building is saved with its first review.</summary>
+    private async Task WriteReviewAsync()
+    {
+        if (IsUnknownNewJerseyLandlord)
+        {
+            var name = await DisplayPromptAsync("Who's the landlord?",
+                "New Jersey's public records don't include owner names. Enter the landlord or management company from your lease.",
+                "Continue", "Cancel", "e.g. Oakwood Property Group", maxLength: 200);
+            if (string.IsNullOrWhiteSpace(name))
+                return;
+            _property.LandlordOrManager = name.Trim();
+            RenderDetails();
+        }
         await Navigation.PushAsync(new AddReviewPage(EnsureSaved()));
+    }
 
     private void RenderDetails()
     {
@@ -481,7 +558,7 @@ public partial class PropertyDetailPage : ContentPage
                 "📝", "No reviews yet",
                 "Lived here? Your experience helps the next renter.",
                 "Write the first review",
-                () => Navigation.PushAsync(new AddReviewPage(EnsureSaved()))));
+                WriteReviewAsync));
             return;
         }
 
