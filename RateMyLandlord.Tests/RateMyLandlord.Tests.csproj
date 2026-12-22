@@ -18,6 +18,8 @@
     <Compile Include="..\RateMyLandlord.Maui\PropertyStore.cs" Link="App\PropertyStore.cs" />
     <Compile Include="..\RateMyLandlord.Maui\Verification.cs" Link="App\Verification.cs" />
     <Compile Include="..\RateMyLandlord.Maui\PublicRecords.cs" Link="App\PublicRecords.cs" />
+    <Compile Include="..\RateMyLandlord.Maui\NjPublicRecords.cs" Link="App\NjPublicRecords.cs" />
+    <Compile Include="..\RateMyLandlord.Maui\PublicRecordLookup.cs" Link="App\PublicRecordLookup.cs" />
     <Compile Include="..\RateMyLandlord.Maui\LandlordRecords.cs" Link="App\LandlordRecords.cs" />
     <Compile Include="..\RateMyLandlord.Maui\ShareText.cs" Link="App\ShareText.cs" />
     <Compile Include="..\RateMyLandlord.Maui\CloudConfig.cs" Link="App\CloudConfig.cs" />

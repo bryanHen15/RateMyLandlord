@@ -8,7 +8,7 @@ Rate My Landlord helps renters look up buildings and landlords and share reviews
 
 **Reviews you write.** Your star ratings, tags, "would rent again" answer, tenancy status (current or former tenant) and the text you enter. Reviews are published without your name.
 
-**Addresses you search.** To show public records, the address you search is sent to NYC GeoSearch (NYC Department of City Planning) and NYC Open Data. These services receive the address and your device's IP address, under their own privacy policies.
+**Addresses you search.** To show public records, the address you search is sent to NYC GeoSearch (NYC Department of City Planning) and NYC Open Data, or to the New Jersey Office of GIS address service and its parcel data hosted by Esri (ArcGIS Online). An address without a state may be sent to both New York City and New Jersey. These services receive the address and your device's IP address, under their own privacy policies.
 
 **An anonymous account ID (only when shared reviews are on).** The app signs in anonymously so you can edit or delete your own reviews. We don't ask for your name, email or phone number. The ID and its sign-in tokens are kept in your device's secure storage.
 

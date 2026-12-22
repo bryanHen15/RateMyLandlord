@@ -6,11 +6,11 @@ namespace RateMyLandlord.Maui;
 /// <summary>Plain-text snapshot of a building, for the share sheet (texts, group chats, email).</summary>
 public static class ShareText
 {
-    public static string ForBuilding(LandlordProperty property, PublicRecordReport? report)
+    public static string ForBuilding(LandlordProperty property, PublicRecordReport? report, NjPropertyReport? njReport = null)
     {
         var sb = new StringBuilder();
         sb.AppendLine($"🏠 {property.PropertyAddress}");
-        if (!string.IsNullOrWhiteSpace(property.LandlordOrManager))
+        if (!string.IsNullOrWhiteSpace(property.LandlordOrManager) && property.LandlordOrManager != NjPublicRecords.UnknownLandlord)
             sb.AppendLine($"Managed by {property.LandlordOrManager}");
 
         var summary = property.GetSummary();
@@ -41,6 +41,15 @@ public static class ShareText
                 if (flags.Count > 0)
                     sb.AppendLine("⚠️ " + string.Join(", ", flags) + ".");
             }
+        }
+
+        if (njReport?.Facts is { HasDetails: true } facts)
+        {
+            var parts = new List<string>();
+            if (facts.PropertyType is { } type) parts.Add(type);
+            if (facts.YearBuilt is { } year) parts.Add($"built {year}");
+            if (facts.Homes is { } homes) parts.Add(Plural(homes, "home"));
+            sb.AppendLine($"New Jersey records: {string.Join(", ", parts)}.");
         }
 
         sb.Append("Checked on Rate My Landlord.");
