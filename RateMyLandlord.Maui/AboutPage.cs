@@ -121,12 +121,14 @@ public class AboutPage : ContentPage
             delete.IsEnabled = false;
             try
             {
-                await CloudSync.DeleteAccountAsync(() =>
+                var complete = await CloudSync.DeleteAccountAsync(() =>
                 {
                     PropertyStore.DeleteMyData();
                     UserLists.ClearAll();
                 });
-                await DisplayAlertAsync("Deleted", "Your data has been deleted.", "OK");
+                await DisplayAlertAsync("Deleted", complete
+                    ? "Your data has been deleted."
+                    : "Your data has been deleted, except that reviews you posted before an old sign-in expired may still be public. Use Report on them to ask for removal.", "OK");
                 await ShowDisputesAsync();
             }
             catch (Exception)

@@ -40,12 +40,24 @@ public class CloudMergeTests
     [Fact]
     public void Remote_copy_replaces_local_copy_with_same_id()
     {
-        var local = new List<LandlordProperty> { new("Acme", "10 Main St") { Reviews = [Local("r1", synced: false)] } };
+        var local = new List<LandlordProperty> { new("Acme", "10 Main St") { Reviews = [Local("r1", synced: true)] } };
         CloudSync.Merge(local, [], [Remote("r1", mine: true, score: 5)]);
 
         var review = Assert.Single(local[0].Reviews);
         Assert.Equal(5, review.Maintenance);
         Assert.True(review.Synced);
+    }
+
+    [Fact]
+    public void An_edit_that_has_not_uploaded_is_not_overwritten()
+    {
+        var local = new List<LandlordProperty> { new("Acme", "10 Main St") { Reviews = [Local("r1", synced: false)] } };
+        CloudSync.Merge(local, [], [Remote("r1", mine: true, score: 5) with { IsHidden = true }]);
+
+        var review = Assert.Single(local[0].Reviews);
+        Assert.Equal(3, review.Maintenance);
+        Assert.False(review.Synced);
+        Assert.True(review.IsHidden); // what only the server knows still arrives
     }
 
     [Fact]

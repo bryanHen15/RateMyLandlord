@@ -14,21 +14,30 @@ begin
     end;
     raise exception 'should have been denied: %', q;
 end $$;
+-- Save a review the way the app does.
+create function test.save(p_id text, p_key text, p_more jsonb default '{}') returns void language sql as $$
+    select public.save_review(initcap(p_key) || ' Street', 'X LLC', jsonb_build_object('id', p_id, 'property_key', p_key,
+        'maintenance', 1, 'communication', 1, 'habitability', 1, 'lease_fairness', 1) || p_more)
+$$;
 grant usage on schema test to authenticated, anon;
 
 set role authenticated;
 
--- Renter A reviews two buildings, then edits one (the app saves with an upsert).
+-- Renter A reviews two buildings, then edits one.
 set request.jwt.sub = '00000000-0000-0000-0000-00000000000a';
 insert into rule_acceptances (version) values (1);
-insert into properties (address_key, address, landlord) values ('1 a st', '1 A St', 'X LLC'), ('2 b st', '2 B St', 'Y LLC');
-insert into reviews (id, property_key, maintenance, communication, habitability, lease_fairness, pros, proof_type) values
-    ('10000000-0000-0000-0000-000000000001', '1 a st', 1, 1, 1, 1, 'first', 'Lease'),
-    ('10000000-0000-0000-0000-000000000002', '2 b st', 1, 1, 1, 1, 'second', null);
-insert into reviews (id, property_key, maintenance, communication, habitability, lease_fairness, pros)
-    values ('10000000-0000-0000-0000-000000000001', '1 a st', 2, 2, 2, 2, 'edited')
-    on conflict (id) do update set maintenance = excluded.maintenance, pros = excluded.pros;
+select test.save('10000000-0000-0000-0000-000000000001', '1 a st', '{"pros": "first", "proof_type": "Lease"}');
+select test.save('10000000-0000-0000-0000-000000000002', '2 b st', '{"pros": "second"}');
+select test.save('10000000-0000-0000-0000-000000000001', '1 a st', '{"pros": "edited", "maintenance": 2}');
+select test.denied($q$select test.save('10000000-0000-0000-0000-000000000001', '2 b st')$q$);
 
+-- The app can't write the tables directly: conflicts and errors would say what is already there.
+select test.denied($q$insert into properties (address_key, address, landlord) values ('1 a st', 'x', 'y')$q$);
+select test.denied($q$insert into reviews (id, property_key, maintenance, communication, habitability, lease_fairness)
+    values (gen_random_uuid(), '1 a st', 1, 1, 1, 1)$q$);
+select test.denied('update reviews set pros = ''x''');
+
+reset role;
 do $$ begin
     begin
         update reviews set property_key = '2 b st' where property_key = '1 a st';
@@ -36,6 +45,7 @@ do $$ begin
     end;
     raise exception 'a review must stay with its building';
 end $$;
+set role authenticated;
 
 -- Until the publishing delay has passed, only A sees the reviews or the buildings.
 set request.jwt.sub = '00000000-0000-0000-0000-00000000000b';
@@ -43,10 +53,14 @@ do $$ begin
     assert (select count(*) from public_reviews) = 0, 'B must not see reviews before they are published';
     assert (select count(*) from public_properties) = 0, 'a new building must not give a new review away';
 end $$;
+-- Even after B reviews the same address, nothing shows whether someone else got there first.
+insert into rule_acceptances (version) values (1);
+select test.save('10000000-0000-0000-0000-00000000000b', '1 a st');
+do $$ begin assert (select count(*) from public_properties) = 0, 'B learns nothing from saving'; end $$;
+delete from reviews where id = '10000000-0000-0000-0000-00000000000b';
 set request.jwt.sub = '00000000-0000-0000-0000-00000000000a';
 do $$ begin
     assert (select count(*) from public_reviews where is_mine and is_waiting) = 2, 'A sees both, marked waiting';
-    assert (select count(*) from public_properties) = 2, 'A sees the buildings A added';
 end $$;
 reset role;
 do $$ begin
@@ -72,7 +86,11 @@ begin
 end $$;
 select test.denied('select author_id from reviews');
 select test.denied('select created_by from properties');
-select test.denied('select address from properties');
+select test.denied('select address_key from properties');
+select test.denied('select author_appeal from disputes');
+select test.denied('select filer_appeal from disputes');
+select test.denied('select * from removed_reviews');
+select test.denied('select content_problem(''x'')');
 select test.denied('select * from moderation_log');
 select test.denied('select * from moderators');
 select test.denied('select * from blocked_terms');
@@ -80,7 +98,7 @@ select test.denied('select created_at from properties');
 select test.denied('select * from review_reports');
 select test.denied('update reviews set status = ''hidden''');
 select test.denied('update reviews set verification = ''Verified''');
-update reviews set pros = 'hacked' where id = '10000000-0000-0000-0000-000000000001';
+select test.denied($q$select test.save('10000000-0000-0000-0000-000000000001', '1 a st', '{"pros": "hacked"}')$q$);
 delete from reviews where id = '10000000-0000-0000-0000-000000000001';
 insert into review_reports (review_id, reason) values ('10000000-0000-0000-0000-000000000001', 'Spam');
 

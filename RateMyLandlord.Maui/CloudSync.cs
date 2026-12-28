@@ -62,19 +62,19 @@ public record Dispute(
     [property: JsonPropertyName("review_id")] string ReviewId,
     [property: JsonPropertyName("status")] string Status,
     [property: JsonPropertyName("decision_note")] string? Note,
-    [property: JsonPropertyName("appeal")] string? Appeal)
+    [property: JsonPropertyName("filer_appealed")] bool FilerAppealed)
 {
-    /// <summary>Only the person who filed can appeal, once, when the review was kept.</summary>
-    public bool CanAppeal => Status == "kept" && Appeal is null;
+    /// <summary>The person who filed can appeal once, while the review is still up.</summary>
+    public bool CanAppeal => Status is "kept" or "appeal_kept" && !FilerAppealed;
 
     public string Summary => Status switch
     {
         "received" => "Received. A moderator will look at it.",
         "removed" => "The review was removed.",
         "kept" => "The review was kept.",
-        "appealed" => "Your appeal is waiting for a moderator.",
-        "appeal_removed" => "After the appeal, the review was removed.",
-        "appeal_kept" => "After the appeal, the review was kept.",
+        "appealed" => "An appeal is waiting for a moderator.",
+        "appeal_removed" => "After an appeal, the review was removed.",
+        "appeal_kept" => "After an appeal, the review was kept.",
         _ => Status
     };
 }
@@ -83,7 +83,8 @@ public record ReviewNotice(
     [property: JsonPropertyName("dispute_id")] long DisputeId,
     [property: JsonPropertyName("review_id")] string ReviewId,
     [property: JsonPropertyName("status")] string Status,
-    [property: JsonPropertyName("note")] string? Note);
+    [property: JsonPropertyName("note")] string? Note,
+    [property: JsonPropertyName("can_appeal")] bool CanAppeal);
 
 /// <summary>
 /// Shares reviews between users through Supabase (PostgREST + anonymous auth). Every install signs in
@@ -142,29 +143,62 @@ public static class CloudSync
         }
     }
 
-    /// <summary>Upload a new or edited review right away (falls back to the next sync if offline).</summary>
-    public static async Task UploadAsync(LandlordProperty property, TenantReview review)
+    /// <summary>
+    /// Upload a new or edited review right away. Returns null when it was taken or will be retried later
+    /// (offline), and the reason when the server refused it.
+    /// </summary>
+    public static async Task<string?> UploadAsync(LandlordProperty property, TenantReview review)
     {
-        if (!IsEnabled) return;
+        if (!IsEnabled) return null;
+        await Gate.WaitAsync();
         try
         {
+            if (!StillThere(property, review)) return null; // deleted while waiting
             var session = await EnsureSessionAsync();
             await RecordAcceptanceAsync(session);
-            await UpsertAsync(session, property, review);
+            await SaveReviewAsync(session, property, review);
             MarkSynced(property, review);
+        }
+        catch (RefusedException ex)
+        {
+            return ex.Message;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
         {
             System.Diagnostics.Debug.WriteLine($"Upload failed, will retry on next sync: {ex.Message}");
         }
+        finally
+        {
+            Gate.Release();
+        }
+        return null;
     }
 
-    public static async Task DeleteAsync(TenantReview review)
+    /// <summary>Deletes from the server, then from the device. Throws, keeping both, if the server can't be reached.</summary>
+    public static async Task DeleteAsync(TenantReview review, Action removeFromDevice)
     {
-        if (!IsEnabled || review.Id is null || !review.Synced) return;
-        var session = await EnsureSessionAsync();
-        using var request = Request(HttpMethod.Delete, $"reviews?id=eq.{Uri.EscapeDataString(review.Id)}", session);
-        (await Http.SendAsync(request)).EnsureSuccessStatusCode();
+        if (!IsEnabled)
+        {
+            removeFromDevice();
+            return;
+        }
+        // Hold the gate until the device copy is gone, so a sync can't upload the review again in between.
+        await Gate.WaitAsync();
+        try
+        {
+            // An edit that hasn't uploaded yet still has an older copy on the server, so ask whenever there is an account.
+            if (review.Id is not null && await HasAccountAsync())
+            {
+                var session = await EnsureSessionAsync(allowNewIdentity: false);
+                using var request = Request(HttpMethod.Delete, $"reviews?id=eq.{Uri.EscapeDataString(review.Id)}", session);
+                (await Http.SendAsync(request)).EnsureSuccessStatusCode();
+            }
+            removeFromDevice();
+        }
+        finally
+        {
+            Gate.Release();
+        }
     }
 
     /// <summary>Flag someone else's review for a moderator.</summary>
@@ -190,15 +224,15 @@ public static class CloudSync
 
     public static async Task<List<Dispute>> MyDisputesAsync()
     {
-        if (!IsEnabled) return [];
+        if (!IsEnabled || !await HasAccountAsync()) return []; // looking must not create an account
         var session = await EnsureSessionAsync();
-        return await GetAllAsync<Dispute>(session, "disputes", "select=id,review_id,status,decision_note,appeal&order=id.desc");
+        return await GetAllAsync<Dispute>(session, "disputes", "select=id,review_id,status,decision_note,filer_appealed&order=id.desc");
     }
 
     /// <summary>Moderator decisions about this person's own reviews.</summary>
     public static async Task<List<ReviewNotice>> MyNoticesAsync()
     {
-        if (!IsEnabled) return [];
+        if (!IsEnabled || !await HasAccountAsync()) return [];
         var session = await EnsureSessionAsync();
         using var request = Request(HttpMethod.Post, "rpc/my_review_notices", session);
         request.Content = JsonContent.Create(new { });
@@ -219,21 +253,22 @@ public static class CloudSync
     /// Deletes the anonymous account and everything it posted from the shared database. Throws if that can't be
     /// confirmed, so the app never says "deleted" while the reviews are still up.
     /// </summary>
-    public static async Task DeleteAccountAsync(Action clearDevice)
+    /// <returns>False if reviews posted under an earlier, expired sign-in may still be public.</returns>
+    public static async Task<bool> DeleteAccountAsync(Action clearDevice)
     {
         if (!IsEnabled)
         {
             clearDevice();
-            return;
+            return true;
         }
         // Hold the gate until the device is cleared too, so a sync can't upload the reviews again in between.
         await Gate.WaitAsync();
         try
         {
-            if (await SecureStorage.Default.GetAsync(RefreshTokenKey) is null)
+            if (!await HasAccountAsync())
             {
                 clearDevice(); // never signed in, so nothing was ever shared
-                return;
+                return true;
             }
 
             // Never fall back to a new anonymous identity here: deleting that one would leave the old reviews.
@@ -245,6 +280,7 @@ public static class CloudSync
             foreach (var key in new[] { AccessTokenKey, RefreshTokenKey, UserIdKey, ExpiresKey })
                 SecureStorage.Default.Remove(key);
             clearDevice();
+            return !Preferences.Default.Get(LostAccountKey, false);
         }
         finally
         {
@@ -290,10 +326,16 @@ public static class CloudSync
             {
                 var index = property.Reviews.FindIndex(r => r.Id == cr.Id);
                 var review = cr.ToReview();
-                if (index >= 0)
-                    property.Reviews[index] = review;
-                else
+                if (index < 0)
                     property.Reviews.Add(review);
+                else if (property.Reviews[index].Synced)
+                    property.Reviews[index] = review;
+                else // an edit that hasn't uploaded: keep the words, take what only the server knows
+                    property.Reviews[index] = property.Reviews[index] with
+                    {
+                        Verification = review.Verification, IsWaiting = review.IsWaiting,
+                        IsHidden = review.IsHidden, Reply = review.Reply
+                    };
             }
         }
     }
@@ -301,6 +343,20 @@ public static class CloudSync
     // ---------- REST plumbing ----------
 
     private record Session(string AccessToken, string UserId);
+
+    /// <summary>The server looked at a review and said no; sending it again won't help.</summary>
+    private sealed class RefusedException(string message, System.Net.HttpStatusCode status)
+        : HttpRequestException(message, null, status);
+
+    private static bool StillThere(LandlordProperty property, TenantReview review) =>
+        property.Reviews.Any(r => r.Id == review.Id);
+
+    /// <summary>Set when a sign-in was rejected for good: what that account posted can no longer be deleted from here.</summary>
+    private const string LostAccountKey = "sb_lost_account";
+
+    private static async Task<bool> HasAccountAsync() =>
+        await SecureStorage.Default.GetAsync(RefreshTokenKey) is not null
+        || await SecureStorage.Default.GetAsync(UserIdKey) is not null;
 
     /// <summary>The server takes a review only from someone who has accepted the rules.</summary>
     private static async Task RecordAcceptanceAsync(Session session)
@@ -318,9 +374,10 @@ public static class CloudSync
         foreach (var property in PropertyStore.Properties.ToList())
             foreach (var review in property.Reviews.Where(r => r.IsMine && !r.Synced).ToList())
             {
+                if (!StillThere(property, review)) continue;
                 try
                 {
-                    await UpsertAsync(session, property, review);
+                    await SaveReviewAsync(session, property, review);
                     MarkSynced(property, review);
                 }
                 catch (HttpRequestException ex) when (ex.StatusCode is not null)
@@ -331,30 +388,44 @@ public static class CloudSync
             }
     }
 
-    private static async Task UpsertAsync(Session session, LandlordProperty property, TenantReview review)
+    private static async Task SaveReviewAsync(Session session, LandlordProperty property, TenantReview review)
     {
-        var key = PropertyStore.AddressKey(property.PropertyAddress);
-
-        using (var req = Request(HttpMethod.Post, "properties?on_conflict=address_key", session))
+        using var req = Request(HttpMethod.Post, "rpc/save_review", session);
+        req.Content = JsonContent.Create(new
         {
-            req.Headers.Add("Prefer", "resolution=ignore-duplicates,return=minimal");
-            req.Content = JsonContent.Create(new CloudProperty(key, PropertyStore.BuildingAddress(property.PropertyAddress), property.LandlordOrManager), options: Json);
-            (await Http.SendAsync(req)).EnsureSuccessStatusCode();
+            p_address = PropertyStore.BuildingAddress(property.PropertyAddress),
+            p_landlord = property.LandlordOrManager,
+            p_review = CloudReview.From(PropertyStore.AddressKey(property.PropertyAddress), review)
+        }, options: Json);
+        using var res = await Http.SendAsync(req);
+        if (res.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.Forbidden
+            or System.Net.HttpStatusCode.Conflict)
+            throw new RefusedException(await RefusalAsync(res), res.StatusCode);
+        res.EnsureSuccessStatusCode();
+    }
+
+    private static async Task<string> RefusalAsync(HttpResponseMessage res)
+    {
+        if (res.StatusCode == System.Net.HttpStatusCode.Conflict)
+            return "You already have a review of this building.";
+        try
+        {
+            using var doc = await JsonDocument.ParseAsync(await res.Content.ReadAsStreamAsync());
+            return doc.RootElement.GetProperty("message").GetString() ?? "The server refused it.";
         }
-
-        using (var req = Request(HttpMethod.Post, "reviews?on_conflict=id", session))
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException)
         {
-            req.Headers.Add("Prefer", "resolution=merge-duplicates,return=minimal");
-            req.Content = JsonContent.Create(CloudReview.From(key, review), options: Json);
-            (await Http.SendAsync(req)).EnsureSuccessStatusCode();
+            return "The server refused it.";
         }
     }
 
     private static void MarkSynced(LandlordProperty property, TenantReview review) =>
         MainThread.BeginInvokeOnMainThread(() =>
         {
+            // Only the copy that was sent: a newer edit still has to go.
             var index = property.Reviews.FindIndex(r => r.Id == review.Id);
-            if (index >= 0)
+            if (index >= 0 && property.Reviews[index] with { IsWaiting = false, IsHidden = false, Reply = null, Verification = review.Verification }
+                    == review with { IsWaiting = false, IsHidden = false, Reply = null })
             {
                 property.Reviews[index] = property.Reviews[index] with { Synced = true };
                 PropertyStore.NotifyChanged();
@@ -397,16 +468,21 @@ public static class CloudSync
             return new Session(access, userId);
 
         var auth = $"{CloudConfig.SupabaseUrl.TrimEnd('/')}/auth/v1";
+        if (refresh is null && !allowNewIdentity)
+            throw new InvalidOperationException("The sign-in for this account is gone.");
         using var req = refresh is not null
             ? new HttpRequestMessage(HttpMethod.Post, $"{auth}/token?grant_type=refresh_token") { Content = JsonContent.Create(new { refresh_token = refresh }) }
             : new HttpRequestMessage(HttpMethod.Post, $"{auth}/signup") { Content = JsonContent.Create(new { }) };
         req.Headers.Add("apikey", CloudConfig.SupabaseAnonKey);
 
         using var res = await Http.SendAsync(req);
-        if (!res.IsSuccessStatusCode && refresh is not null && allowNewIdentity)
+        // Only a clear "that token is no good" counts: a busy or broken server must not cost the person their account.
+        if (res.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.Unauthorized
+                or System.Net.HttpStatusCode.Forbidden && refresh is not null && allowNewIdentity)
         {
             // Refresh token expired or revoked: start a new anonymous identity.
             SecureStorage.Default.Remove(RefreshTokenKey);
+            Preferences.Default.Set(LostAccountKey, true);
             return await EnsureSessionAsync();
         }
         res.EnsureSuccessStatusCode();

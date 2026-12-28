@@ -73,14 +73,32 @@ var edited = PropertyStore.ReplaceReview(OnlyBuilding(), OnlyReview(), OnlyRevie
 await CloudSync.UploadAsync(OnlyBuilding(), edited);
 Check(Sql("select pros from reviews").Trim() == "Quiet, friendly block.", "an edit is saved");
 var bad = PropertyStore.ReplaceReview(OnlyBuilding(), OnlyReview(), OnlyReview() with { Cons = "Call 718-555-0142", Synced = false });
-await CloudSync.UploadAsync(OnlyBuilding(), bad);
-Check(!Sql("select cons from reviews").Contains("555"), "the server refuses a phone number");
+var refusal = await CloudSync.UploadAsync(OnlyBuilding(), bad);
+Check(refusal == "Reviews cannot include a phone number.", "the server refuses a phone number, and the app is told why");
+Check(!Sql("select cons from reviews").Contains("555"), "nothing of it is stored");
+await CloudSync.SyncAsync();
+Check(OnlyReview() is { Synced: false, Cons: "Call 718-555-0142" }, "a sync doesn't overwrite words that haven't uploaded");
+
+// Deleting a review with such an edit also removes the copy others can see.
+await CloudSync.DeleteAsync(OnlyReview(), () => PropertyStore.DeleteReview(OnlyBuilding(), OnlyReview()));
+Check(Sql("select count(*) from reviews").Trim() == "0", "the public copy is deleted too");
+
+// A new review with a refused word says so.
+Sql("insert into blocked_terms values ('zzslur')");
+var refused = new TenantReview(1, 1, 1, 1, "zzslur", "", "Former tenant", DateTime.Now, Id: Guid.NewGuid().ToString());
+PropertyStore.AddReview(OnlyBuilding(), refused);
+Check(await CloudSync.UploadAsync(OnlyBuilding(), refused) is not null, "a refused new review is reported");
+PropertyStore.DeleteReview(OnlyBuilding(), refused);
+var second = refused with { Pros = "Good light." };
+PropertyStore.AddReview(OnlyBuilding(), second);
+Check(await CloudSync.UploadAsync(OnlyBuilding(), second) is null && OnlyReview().Synced, "a corrected one is accepted");
 
 // Alice deletes her data.
 await CloudSync.DeleteAccountAsync(() => { PropertyStore.DeleteMyData(); UserLists.ClearAll(); });
 Check(Sql("select count(*) from reviews").Trim() == "0", "her reviews are gone from the server");
 Check(Sql($"select count(*) from auth.users").Trim() == "1", "her account is gone; Bob's stays");
 Check(PropertyStore.Properties.Count == 0 && alice.Secrets.Count == 0 && UserLists.AcceptedRules == 0, "her device is cleared");
+Check((await CloudSync.MyDisputesAsync()).Count == 0 && alice.Secrets.Count == 0, "looking at disputes doesn't create a new account");
 Use(bob);
 await CloudSync.SyncAsync();
 Check(PropertyStore.Properties.SelectMany(p => p.Reviews).Count() == 0, "and readers no longer see them");

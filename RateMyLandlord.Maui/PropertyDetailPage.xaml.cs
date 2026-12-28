@@ -642,6 +642,8 @@ public partial class PropertyDetailPage : ContentPage
         else if (r.Verification == VerificationStatus.Pending)
             pills.Add(RatingUi.Pill("⏳ Verification pending", RatingUi.Okay, "OkayTintLight", "OkayTintDark"));
 #endif
+        if (CloudSync.IsEnabled && r.IsMine && !r.Synced)
+            pills.Add(RatingUi.Pill("⚠️ Not shared yet", RatingUi.Okay, "OkayTintLight", "OkayTintDark"));
         if (r.IsWaiting)
             pills.Add(RatingUi.Pill("⏳ Public within 2 days", RatingUi.Okay, "OkayTintLight", "OkayTintDark"));
         if (r.IsHidden)
@@ -730,14 +732,13 @@ public partial class PropertyDetailPage : ContentPage
                 return;
             try
             {
-                await CloudSync.DeleteAsync(review);
+                await CloudSync.DeleteAsync(review, () => PropertyStore.DeleteReview(_property, review));
             }
             catch (Exception)
             {
                 await DisplayAlertAsync("Couldn't delete", "Check your internet connection and try again.", "OK");
                 return;
             }
-            PropertyStore.DeleteReview(_property, review);
             RenderDetails();
         };
         var row = new HorizontalStackLayout { Spacing = 8, HorizontalOptions = LayoutOptions.End };
@@ -756,7 +757,7 @@ public partial class PropertyDetailPage : ContentPage
     {
         try
         {
-            var notice = (await CloudSync.MyNoticesAsync()).FirstOrDefault(n => n.ReviewId == review.Id && n.Status == "removed");
+            var notice = (await CloudSync.MyNoticesAsync()).FirstOrDefault(n => n.ReviewId == review.Id && n.CanAppeal);
             if (notice is null)
             {
                 await DisplayAlertAsync("Nothing to appeal", "There is no open decision to appeal for this review.", "OK");

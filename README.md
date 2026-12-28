@@ -49,7 +49,7 @@ Reviews are saved on the device (`landlords.json` in the app data folder). With 
 Off by default: with no settings the app keeps reviews on the device only. To switch it on:
 
 1. Create a free project at [supabase.com](https://supabase.com).
-2. In the SQL editor, run [`supabase/schema.sql`](supabase/schema.sql). It creates the tables, one-review-per-building rule, reports table and row-level security.
+2. In the SQL editor, run [`supabase/schema.sql`](supabase/schema.sql). It creates the tables, the one-review-per-building rule, moderation and the access rules.
 3. Authentication → Providers → turn on **Anonymous sign-ins**.
 4. Copy the project URL and the **anon public** key into `RateMyLandlord.Maui/CloudConfig.cs`. Never put the `service_role` key in the app.
 

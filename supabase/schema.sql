@@ -103,7 +103,8 @@ begin
     return null;
 end $$;
 
-create or replace function public.check_review_content() returns trigger language plpgsql as $$
+create or replace function public.check_review_content() returns trigger
+language plpgsql security definer set search_path = public as $$
 declare
     problem text;
 begin
@@ -121,7 +122,8 @@ drop trigger if exists reviews_check_content on public.reviews;
 create trigger reviews_check_content before insert or update on public.reviews
     for each row execute function public.check_review_content();
 
-create or replace function public.check_property_content() returns trigger language plpgsql as $$
+create or replace function public.check_property_content() returns trigger
+language plpgsql security definer set search_path = public as $$
 begin
     if public.content_problem(new.address || E'\n' || new.landlord) is not null then
         raise exception 'That building name or address is not allowed.' using errcode = 'check_violation';
@@ -130,7 +132,7 @@ begin
 end $$;
 
 drop trigger if exists properties_check_content on public.properties;
-create trigger properties_check_content before insert or update on public.properties
+create trigger properties_check_content before insert or update of address, landlord on public.properties
     for each row execute function public.check_property_content();
 
 alter table public.reviews drop constraint if exists reviews_known_values;
@@ -173,7 +175,7 @@ create trigger reviews_limit before insert on public.reviews
 -- A verified badge covers the text that was checked, so an edit by the author removes it.
 create or replace function public.reset_verification_on_edit() returns trigger language plpgsql as $$
 begin
-    if current_user = 'authenticated'
+    if auth.uid() = old.author_id
        and row(new.maintenance, new.communication, new.habitability, new.lease_fairness, new.pros, new.cons, new.tags)
            is distinct from
            row(old.maintenance, old.communication, old.habitability, old.lease_fairness, old.pros, old.cons, old.tags) then
@@ -185,6 +187,72 @@ end $$;
 drop trigger if exists reviews_reset_verification on public.reviews;
 create trigger reviews_reset_verification before update on public.reviews
     for each row execute function public.reset_verification_on_edit();
+
+-- Deleting a removed review must not clear the way to post it again ---------------
+
+create table if not exists public.removed_reviews (
+    property_key text not null,
+    author_id    uuid not null references auth.users (id) on delete cascade,
+    primary key (property_key, author_id)
+);
+
+create or replace function public.remember_removal() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+    -- When the whole account is being deleted the user row is already gone, and nothing is kept.
+    if old.status = 'hidden' and exists (select 1 from auth.users where id = old.author_id) then
+        insert into removed_reviews (property_key, author_id) values (old.property_key, old.author_id)
+            on conflict do nothing;
+    end if;
+    return null;
+end $$;
+
+drop trigger if exists reviews_remember_removal on public.reviews;
+create trigger reviews_remember_removal after delete on public.reviews
+    for each row execute function public.remember_removal();
+
+-- Saving a review -----------------------------------------------------------------
+
+-- The only way the app writes a review. It adds the building if needed and says nothing about whether it was
+-- already there: that would tell a landlord that an unpublished review exists.
+create or replace function public.save_review(p_address text, p_landlord text, p_review jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+    r        public.reviews;
+    existing public.reviews;
+begin
+    if auth.uid() is null or not exists (select 1 from rule_acceptances
+                                         where user_id = auth.uid() and version >= rules_version()) then
+        raise exception 'Accept the review rules before posting.' using errcode = 'insufficient_privilege';
+    end if;
+    r := jsonb_populate_record(null::public.reviews, p_review);
+    select * into existing from reviews where id = r.id;
+
+    if existing.id is not null then
+        if existing.author_id <> auth.uid() or existing.property_key is distinct from r.property_key then
+            raise exception 'That review cannot be saved.' using errcode = 'insufficient_privilege';
+        end if;
+        update reviews set
+            maintenance = r.maintenance, communication = r.communication, habitability = r.habitability,
+            lease_fairness = r.lease_fairness, pros = coalesce(r.pros, ''), cons = coalesce(r.cons, ''),
+            tenancy_status = coalesce(r.tenancy_status, 'Unspecified'), tags = coalesce(r.tags, '{}'),
+            would_rent_again = r.would_rent_again, proof_type = r.proof_type
+        where id = r.id;
+        return;
+    end if;
+
+    if exists (select 1 from removed_reviews where author_id = auth.uid() and property_key = r.property_key) then
+        raise exception 'A moderator removed your review of this building, so a new one can''t be posted.'
+            using errcode = 'insufficient_privilege';
+    end if;
+    insert into properties (address_key, address, landlord) values (r.property_key, p_address, p_landlord)
+        on conflict (address_key) do nothing;
+    insert into reviews (id, property_key, maintenance, communication, habitability, lease_fairness, pros, cons,
+                         tenancy_status, tags, would_rent_again, proof_type)
+    values (r.id, r.property_key, r.maintenance, r.communication, r.habitability, r.lease_fairness,
+            coalesce(r.pros, ''), coalesce(r.cons, ''), coalesce(r.tenancy_status, 'Unspecified'),
+            coalesce(r.tags, '{}'), r.would_rent_again, r.proof_type);
+end $$;
 
 -- Moderation, disputes and company replies ---------------------------------------
 
@@ -211,11 +279,17 @@ create table if not exists public.disputes (
     status        text not null default 'received'
                   check (status in ('received', 'removed', 'kept', 'appealed', 'appeal_removed', 'appeal_kept')),
     decision_note text not null default '',
-    appeal        text check (length(appeal) <= 2000),
+    -- Each side may appeal once. Only moderators can read the words: they can say who the writer is.
+    filer_appeal  text check (length(filer_appeal) <= 2000),
+    author_appeal text check (length(author_appeal) <= 2000),
+    filer_appealed boolean generated always as (filer_appeal is not null) stored,
+    hid_review    boolean not null default false,   -- this dispute took the review down
     created_at    timestamptz not null default now(),
     decided_at    timestamptz,
     unique (review_id, filed_by)
 );
+
+alter table public.review_reports add column if not exists resolved_at timestamptz;
 
 create table if not exists public.review_replies (
     review_id uuid primary key references public.reviews (id) on delete cascade,
@@ -253,40 +327,60 @@ drop trigger if exists reviews_log_moderation on public.reviews;
 create trigger reviews_log_moderation after update on public.reviews
     for each row execute function public.log_moderation();
 
+-- 'restore' on a visible review means "keep": it closes the reports.
 create or replace function public.moderate_review(p_review uuid, p_action text, p_reason text) returns void
 language plpgsql security definer set search_path = public as $$
+declare
+    was text;
 begin
     perform require_moderator();
     if p_action not in ('hide', 'restore', 'verify', 'reject') or coalesce(trim(p_reason), '') = '' then
         raise exception 'Give an action (hide, restore, verify, reject) and a reason.' using errcode = 'check_violation';
     end if;
+    select status into was from reviews where id = p_review for update;
+    if was is null then raise exception 'No such review.' using errcode = 'no_data_found'; end if;
     perform set_config('app.reason', p_reason, true);
     update reviews set
         status       = case p_action when 'hide' then 'hidden' when 'restore' then 'visible' else status end,
         verification = case p_action when 'verify' then 'Verified' when 'reject' then 'Rejected' else verification end
     where id = p_review;
-    if not found then raise exception 'No such review.' using errcode = 'no_data_found'; end if;
+    if p_action in ('hide', 'restore') then
+        update review_reports set resolved_at = now() where review_id = p_review and resolved_at is null;
+        update disputes set hid_review = false where review_id = p_review;
+        if p_action = 'restore' then
+            delete from removed_reviews x using reviews r
+            where r.id = p_review and x.author_id = r.author_id and x.property_key = r.property_key;
+        end if;
+        if (p_action = 'restore' and was = 'visible') or (p_action = 'hide' and was = 'hidden') then
+            insert into moderation_log (moderator, review_id, action, reason)
+            values (auth.uid(), p_review, case p_action when 'hide' then 'stay_hidden' else 'keep' end, p_reason);
+        end if;
+    end if;
 end $$;
 
 -- What needs a moderator, oldest first. No author ids.
-create or replace function public.moderation_queue()
+drop function if exists public.moderation_queue();
+create function public.moderation_queue()
 returns table (review_id uuid, property_key text, pros text, cons text, status text,
-               reports bigint, report_reasons text[], open_dispute bigint, dispute_reason text, appeal text)
+               reports bigint, report_reasons text[], open_dispute bigint, dispute_reason text,
+               filer_appeal text, author_appeal text)
 language plpgsql security definer set search_path = public as $$
 begin
     perform require_moderator();
     return query
         select r.id, r.property_key, r.pros, r.cons, r.status,
-               (select count(*) from review_reports x where x.review_id = r.id),
-               (select array_agg(distinct x.reason) from review_reports x where x.review_id = r.id),
-               d.id, d.reason, d.appeal
+               (select count(*) from review_reports x where x.review_id = r.id and x.resolved_at is null),
+               (select array_agg(distinct x.reason) from review_reports x
+                where x.review_id = r.id and x.resolved_at is null),
+               d.id, d.reason, d.filer_appeal, d.author_appeal
         from reviews r
         left join lateral (select * from disputes x
                            where x.review_id = r.id and x.status in ('received', 'appealed')
                            order by x.created_at limit 1) d on true
         where d.id is not null
-           or (r.status = 'visible' and exists (select 1 from review_reports x where x.review_id = r.id))
-        order by coalesce(d.created_at, (select min(x.created_at) from review_reports x where x.review_id = r.id));
+           or exists (select 1 from review_reports x where x.review_id = r.id and x.resolved_at is null)
+        order by coalesce(d.created_at, (select min(x.created_at) from review_reports x
+                                         where x.review_id = r.id and x.resolved_at is null));
 end $$;
 
 create or replace function public.post_reply(p_review uuid, p_body text, p_reason text) returns void
@@ -304,7 +398,8 @@ end $$;
 create or replace function public.decide_dispute(p_dispute bigint, p_remove boolean, p_note text) returns void
 language plpgsql security definer set search_path = public as $$
 declare
-    d disputes;
+    d       disputes;
+    current text;
 begin
     perform require_moderator();
     select * into d from disputes where id = p_dispute for update;
@@ -314,38 +409,59 @@ begin
     if coalesce(trim(p_note), '') = '' then
         raise exception 'Write the reason for the decision.' using errcode = 'check_violation';
     end if;
-    perform moderate_review(d.review_id, case when p_remove then 'hide' else 'restore' end, p_note);
+    select status into current from reviews where id = d.review_id;
+
+    -- Only undo what a dispute did: "keep" never restores a review hidden for another reason.
+    if p_remove and current = 'visible' then
+        perform moderate_review(d.review_id, 'hide', p_note);
+        update disputes set hid_review = true where id = p_dispute;
+    elsif not p_remove
+          and exists (select 1 from disputes x where x.review_id = d.review_id and x.hid_review)
+          and not exists (select 1 from disputes x where x.review_id = d.review_id and x.id <> d.id
+                          and (x.status in ('removed', 'appeal_removed') or (x.status = 'appealed' and x.hid_review))) then
+        perform moderate_review(d.review_id, 'restore', p_note);
+    end if;
+
     update disputes set
         status = case when d.status = 'appealed' then 'appeal_' else '' end || case when p_remove then 'removed' else 'kept' end,
         decision_note = p_note,
         decided_at = now()
     where id = p_dispute;
+    insert into moderation_log (moderator, review_id, action, reason)
+    values (auth.uid(), d.review_id, case when p_remove then 'dispute_remove' else 'dispute_keep' end, p_note);
 end $$;
 
--- One appeal: by the person who filed it if the review was kept, or by its author if it was removed.
+-- Whoever lost may appeal, once each: the filer while the review is up, its author while it is down.
 create or replace function public.appeal_dispute(p_dispute bigint, p_text text) returns void
 language plpgsql security definer set search_path = public as $$
 declare
-    d disputes;
+    d      disputes;
     author uuid;
+    filer  boolean;
 begin
     select * into d from disputes where id = p_dispute for update;
     select author_id into author from reviews where id = d.review_id;
-    if auth.uid() is null or d.id is null or d.appeal is not null
-       or not ((d.status = 'kept' and d.filed_by = auth.uid()) or (d.status = 'removed' and author = auth.uid())) then
+    filer := d.status in ('kept', 'appeal_kept') and d.filed_by = auth.uid() and d.filer_appeal is null;
+    if auth.uid() is null or d.id is null or not (coalesce(filer, false)
+        or coalesce(d.status in ('removed', 'appeal_removed') and author = auth.uid() and d.author_appeal is null, false)) then
         raise exception 'There is nothing here for you to appeal.' using errcode = 'insufficient_privilege';
     end if;
     if length(coalesce(trim(p_text), '')) < 10 then
         raise exception 'Explain your appeal in a sentence or two.' using errcode = 'check_violation';
     end if;
-    update disputes set status = 'appealed', appeal = left(trim(p_text), 2000) where id = p_dispute;
+    update disputes set status = 'appealed',
+        filer_appeal  = case when filer then left(trim(p_text), 2000) else filer_appeal end,
+        author_appeal = case when filer then author_appeal else left(trim(p_text), 2000) end
+    where id = p_dispute;
 end $$;
 
 -- Decisions on disputes about your own reviews. It never says who filed them or why.
-create or replace function public.my_review_notices()
-returns table (dispute_id bigint, review_id uuid, status text, note text)
+drop function if exists public.my_review_notices();
+create function public.my_review_notices()
+returns table (dispute_id bigint, review_id uuid, status text, note text, can_appeal boolean)
 language sql stable security definer set search_path = public as $$
-    select d.id, d.review_id, d.status, d.decision_note
+    select d.id, d.review_id, d.status, d.decision_note,
+           d.status in ('removed', 'appeal_removed') and d.author_appeal is null
     from disputes d join reviews r on r.id = d.review_id
     where r.author_id = auth.uid() and d.status <> 'received'
 $$;
@@ -373,6 +489,7 @@ alter table public.moderators       enable row level security;
 alter table public.moderation_log   enable row level security;
 alter table public.disputes         enable row level security;
 alter table public.review_replies   enable row level security;
+alter table public.removed_reviews  enable row level security;
 
 drop policy if exists "accept rules" on public.rule_acceptances;
 create policy "accept rules" on public.rule_acceptances
@@ -392,29 +509,19 @@ alter table public.properties     enable row level security;
 alter table public.reviews        enable row level security;
 alter table public.review_reports enable row level security;
 
--- A new building would otherwise announce "someone just reviewed this" before the review is public, so the app
--- reads buildings through public_properties below. This policy only lets the app's upsert work.
+-- The app has no access to the properties table: it adds buildings through save_review and reads them through
+-- public_properties.
 drop policy if exists "read properties" on public.properties;
-create policy "read properties" on public.properties
-    for select to authenticated using (created_by = auth.uid());
-
 drop policy if exists "add properties" on public.properties;
-create policy "add properties" on public.properties
-    for insert to authenticated with check (created_by = auth.uid());
 
 drop policy if exists "read visible or own reviews" on public.reviews;
 drop policy if exists "read own reviews" on public.reviews;
 create policy "read own reviews" on public.reviews
     for select to authenticated using (author_id = auth.uid());
 
+-- No insert or update: see save_review.
 drop policy if exists "write own reviews" on public.reviews;
-create policy "write own reviews" on public.reviews
-    for insert to authenticated with check (author_id = auth.uid() and exists (
-        select 1 from public.rule_acceptances a where a.user_id = auth.uid() and a.version >= public.rules_version()));
-
 drop policy if exists "edit own reviews" on public.reviews;
-create policy "edit own reviews" on public.reviews
-    for update to authenticated using (author_id = auth.uid()) with check (author_id = auth.uid());
 
 drop policy if exists "delete own reviews" on public.reviews;
 create policy "delete own reviews" on public.reviews
@@ -428,40 +535,29 @@ create policy "file reports" on public.review_reports
 -- Column privileges: the app can't set verification, status or dates itself ------
 
 revoke all on public.properties, public.reviews, public.review_reports, public.rule_acceptances,
-    public.blocked_terms, public.moderators, public.moderation_log, public.disputes, public.review_replies
+    public.blocked_terms, public.moderators, public.moderation_log, public.disputes, public.review_replies,
+    public.removed_reviews
     from anon, authenticated;
 
 grant select (user_id, version), insert (version) on public.rule_acceptances to authenticated;
-grant select (id, review_id, role, reason, status, decision_note, appeal, created_at),
+grant select (id, review_id, role, reason, status, decision_note, filer_appealed, created_at),
       insert (review_id, role, reason) on public.disputes to authenticated;
 
 -- Supabase lets every role call new functions unless told otherwise.
 revoke all on function public.require_moderator(), public.moderate_review(uuid, text, text), public.moderation_queue(),
     public.post_reply(uuid, text, text), public.decide_dispute(bigint, boolean, text),
     public.appeal_dispute(bigint, text), public.my_review_notices(), public.delete_my_account(),
-    public.content_problem(text), public.is_published(uuid)
+    public.content_problem(text), public.is_published(uuid), public.save_review(text, text, jsonb)
     from public, anon, authenticated;
 grant execute on function public.moderate_review(uuid, text, text), public.moderation_queue(),
     public.post_reply(uuid, text, text), public.decide_dispute(bigint, boolean, text),
     public.appeal_dispute(bigint, text), public.my_review_notices(), public.delete_my_account(),
-    public.content_problem(text), public.is_published(uuid)
+    public.is_published(uuid), public.save_review(text, text, jsonb)
     to authenticated;
 
--- created_by and created_at stay hidden: whoever added a building usually wrote its first review.
-grant select (address_key) on public.properties to authenticated;
-grant insert (address_key, address, landlord) on public.properties to authenticated;
-
--- The app reads everyone's reviews through public_reviews below. Saving is an upsert, which needs to read back
--- the columns it writes; the row policy above limits that to the person's own reviews.
+-- The app reads everyone's reviews through public_reviews below. It may delete its own.
 grant select (id, property_key, maintenance, communication, habitability, lease_fairness,
               pros, cons, tenancy_status, tags, would_rent_again, proof_type), delete
-    on public.reviews to authenticated;
-grant insert (id, property_key, maintenance, communication, habitability, lease_fairness,
-              pros, cons, tenancy_status, tags, would_rent_again, proof_type)
-    on public.reviews to authenticated;
--- id and property_key are listed because the app saves with an upsert, which re-sends them unchanged.
-grant update (id, property_key, maintenance, communication, habitability, lease_fairness,
-              pros, cons, tenancy_status, tags, would_rent_again, proof_type)
     on public.reviews to authenticated;
 
 grant insert (review_id, reason) on public.review_reports to authenticated;
@@ -487,8 +583,7 @@ create or replace view public.public_reviews with (security_barrier = true) as
 create or replace view public.public_properties with (security_barrier = true) as
     select b.address_key, b.address, b.landlord
     from public.properties b
-    where b.created_by = auth.uid()
-       or exists (select 1 from public.reviews r
+    where exists (select 1 from public.reviews r
                   where r.property_key = b.address_key and r.status = 'visible' and r.publish_at <= now())
     order by b.address_key;
 
