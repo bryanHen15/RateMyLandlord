@@ -18,15 +18,56 @@ public class ScoringTests
         Assert.Null(summary.WouldRentAgainShare);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void No_score_until_three_reviews(int count)
+    {
+        var property = new LandlordProperty("Acme", "1 Main St")
+        {
+            Reviews = [.. Enumerable.Range(0, count).Select(_ => Review(1, rentAgain: false, tags: ["Pests"]))]
+        };
+        var summary = property.GetSummary();
+
+        Assert.False(summary.HasScore);
+        Assert.Equal(count, summary.ReviewCount);
+        Assert.Equal(0, summary.OverallAverage);
+        Assert.Equal(0, summary.MaintenanceAvg);
+        Assert.Equal(0, summary.CommunicationAvg);
+        Assert.Equal(0, summary.HabitabilityAvg);
+        Assert.Equal(0, summary.LeaseFairnessAvg);
+        Assert.Null(summary.WouldRentAgainShare);
+        Assert.Equal(("Pests", count), summary.TopTags![0]);
+    }
+
     [Fact]
-    public void Verified_reviews_count_double()
+    public void Verified_weight_does_not_count_as_an_extra_review()
     {
         var property = new LandlordProperty("Acme", "1 Main St")
         {
             Reviews = [Review(5, verification: VerificationStatus.Verified), Review(2)]
         };
-        // (5*2 + 2*1) / 3 = 4
-        Assert.Equal(4.0, property.GetSummary().OverallAverage, 3);
+        Assert.False(property.GetSummary().HasScore);
+    }
+
+    [Fact]
+    public void Third_review_gives_a_score()
+    {
+        var property = new LandlordProperty("Acme", "1 Main St") { Reviews = [Review(2), Review(3), Review(4)] };
+        var summary = property.GetSummary();
+        Assert.True(summary.HasScore);
+        Assert.Equal(3.0, summary.OverallAverage, 3);
+    }
+
+    [Fact]
+    public void Verified_reviews_count_double()
+    {
+        var property = new LandlordProperty("Acme", "1 Main St")
+        {
+            Reviews = [Review(5, verification: VerificationStatus.Verified), Review(2), Review(1)]
+        };
+        // (5*2 + 2*1 + 1*1) / 4 = 3.25
+        Assert.Equal(3.25, property.GetSummary().OverallAverage, 3);
         Assert.Equal(1, property.GetSummary().VerifiedCount);
     }
 
@@ -35,7 +76,7 @@ public class ScoringTests
     {
         var property = new LandlordProperty("Acme", "1 Main St")
         {
-            Reviews = [Review(5, verification: VerificationStatus.Pending), Review(1, verification: VerificationStatus.Rejected)]
+            Reviews = [Review(5, verification: VerificationStatus.Pending), Review(1, verification: VerificationStatus.Rejected), Review(3)]
         };
         Assert.Equal(3.0, property.GetSummary().OverallAverage, 3);
     }
@@ -81,7 +122,7 @@ public class ScoringTests
         var review = Assert.Single(loaded[0].Reviews);
         Assert.Null(review.Tags);
         Assert.Null(review.WouldRentAgain);
-        Assert.Equal(2.5, loaded[0].GetSummary().OverallAverage, 3);
+        Assert.Equal(2.5, review.OverallScore, 3);
     }
 
     [Fact]

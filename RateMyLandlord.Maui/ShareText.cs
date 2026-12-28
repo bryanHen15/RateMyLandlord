@@ -19,6 +19,10 @@ public static class ShareText
         {
             sb.AppendLine("No tenant reviews yet.");
         }
+        else if (!summary.HasScore)
+        {
+            sb.AppendLine($"{Plural(summary.ReviewCount, "renter review")} so far, not enough for a score.");
+        }
         else
         {
             sb.Append(CultureInfo.InvariantCulture, $"★ {summary.OverallAverage:0.0}/5 from {Plural(summary.ReviewCount, "renter review")}");

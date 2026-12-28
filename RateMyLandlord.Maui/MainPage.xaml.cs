@@ -67,8 +67,8 @@ public partial class MainPage : ContentPage
 
     private IEnumerable<LandlordProperty> ApplySort(IEnumerable<LandlordProperty> items) => _sortIndex switch
     {
-        // Unreviewed properties always sink to the bottom when sorting by rating.
-        1 => items.OrderBy(p => p.Reviews.Count == 0).ThenBy(p => p.GetSummary().OverallAverage),
+        // Properties without a score always sink to the bottom when sorting by rating.
+        1 => items.OrderBy(p => !p.GetSummary().HasScore).ThenBy(p => p.GetSummary().OverallAverage),
         2 => items.OrderByDescending(p => p.Reviews.Count),
         3 => items.OrderBy(p => p.PropertyAddress, StringComparer.OrdinalIgnoreCase),
         _ => items.OrderByDescending(p => p.GetSummary().OverallAverage).ThenByDescending(p => p.Reviews.Count)

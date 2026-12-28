@@ -9,7 +9,7 @@ A .NET MAUI app where renters rate landlords and buildings, backed by live NYC p
   - open HPD violations by class (A non-hazardous, B hazardous, C immediately hazardous)
   - 311 housing complaints from the last 12 months
   - latest open violations and the HPD-registered company or managing agent (private people's names are never shown)
-  - **red flags**: marshal evictions (3 years), open HPD housing court cases, tenant harassment findings, and bedbugs from the owner's latest annual filing
+  - **court, eviction and bedbug records**: marshal evictions (3 years), open HPD housing court cases, tenant harassment findings, and bedbugs from the owner's latest annual filing
   - "whole lot" vs "just this building" for tax lots with several buildings
 - **New Jersey addresses**: statewide address matching, with property type, year built and number of homes where the state has them. Typing a street without a town offers matching NJ addresses. The state removes owner names from this data, so the renter enters the landlord when writing a review, and there is no violations data.
 - **Landlord pages**: combined tenant ratings across a company's properties plus its NYC portfolio from HPD registrations (buildings, open violations, portfolio health, borough filter).
@@ -19,8 +19,9 @@ A .NET MAUI app where renters rate landlords and buildings, backed by live NYC p
 - **About** tab: appearance (light by default, dark, or match system), how scores work, data sources, review rules and privacy.
 - **Look**: clean light design with a blue accent (#2563EB): soft tinted page headers with dark text, white cards, and a slate (not black) dark mode. The window has its own title bar so it matches the app's theme on Windows and Mac.
 - **Accessibility**: colors meet WCAG AA contrast in both themes (status text ≥ 4.5:1, white on score badges ≥ 4.8:1, unfilled stars ≥ 3:1); page and section titles are real headings; badges, star rows, stat tiles and cards have spoken descriptions; the star rating is made of buttons (Tab + Enter/Space); on Windows, cards and links are keyboard focusable with a visible focus ring, and text fields get an indigo outline when focused.
-- **Share** a building's snapshot (rating plus red flags) to a group chat or email from the property page.
-- **Verified tenant badge (prototype)**: reviewers can attach a lease, utility bill, etc. Verified reviews count double. There's no server yet, so submissions stay "pending"; debug builds have demo Approve/Reject buttons.
+- **Share** a building's snapshot (rating plus public records) to a group chat or email from the property page.
+- **Scores**: a building or company gets a score only once it has 3 reviews.
+- **Verified tenant badge (prototype, hidden)**: the document upload step is turned off until documents can actually be checked. The code stays; debug builds have demo Approve/Reject buttons.
 
 ## Data sources
 

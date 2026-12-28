@@ -223,7 +223,14 @@ public record RatingSummary(
     double LeaseFairnessAvg,
     int VerifiedCount = 0,
     double? WouldRentAgainShare = null,
-    IReadOnlyList<(string Tag, int Count)>? TopTags = null);
+    IReadOnlyList<(string Tag, int Count)>? TopTags = null)
+{
+    /// <summary>No score from fewer reviews than this, so one person can't set a building's rating.</summary>
+    public const int MinReviewsForScore = 3;
+
+    /// <summary>False means every average above is 0 and there is no "would rent again" share.</summary>
+    public bool HasScore => ReviewCount >= MinReviewsForScore;
+}
 
 public class LandlordProperty(string landlordOrManager, string propertyAddress)
 {
@@ -255,6 +262,10 @@ public class LandlordProperty(string landlordOrManager, string propertyAddress)
             .Take(6)
             .ToList();
 
+        var verified = Reviews.Count(r => r.IsVerified);
+        if (Reviews.Count < RatingSummary.MinReviewsForScore)
+            return new RatingSummary(Reviews.Count, 0, 0, 0, 0, 0, verified, TopTags: topTags);
+
         return new RatingSummary(
             Reviews.Count,
             WeightedAvg(r => r.OverallScore),
@@ -262,7 +273,7 @@ public class LandlordProperty(string landlordOrManager, string propertyAddress)
             WeightedAvg(r => r.Communication),
             WeightedAvg(r => r.Habitability),
             WeightedAvg(r => r.LeaseFairness),
-            Reviews.Count(r => r.IsVerified),
+            verified,
             rentAgain,
             topTags);
     }

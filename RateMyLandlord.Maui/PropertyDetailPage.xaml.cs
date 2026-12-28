@@ -119,6 +119,10 @@ public partial class PropertyDetailPage : ContentPage
                     ? "No tenant reviews yet."
                     : "No tenant reviews yet. See their other NYC buildings and violation history."
                 : $"{others} other propert{(others == 1 ? "y" : "ies")} on Rate My Landlord · no reviews yet"
+            : !combined.HasScore
+            ? $"{RatingUi.Plural(combined.ReviewCount, "review")}" +
+              (others > 0 ? $" at {theirs.Count} properties" : "") +
+              $" · score after {RatingSummary.MinReviewsForScore} · see all their buildings"
             : $"★ {RatingUi.Format(combined.OverallAverage)} {RatingUi.Verdict(combined.OverallAverage).ToLowerInvariant()} across " +
               $"{RatingUi.Plural(combined.ReviewCount, "review")}" +
               (others > 0 ? $" at {theirs.Count} properties" : "") + " · see all their buildings";
@@ -367,7 +371,7 @@ public partial class PropertyDetailPage : ContentPage
     private static View RedFlagsSection(TenantRedFlags f, bool lotWide)
     {
         var stack = new VerticalStackLayout { Spacing = 6 };
-        stack.Add(new Label { Text = "Red flags to check", FontSize = 13, FontFamily = "OpenSansSemibold" });
+        stack.Add(new Label { Text = "Court, eviction and bedbug records", FontSize = 13, FontFamily = "OpenSansSemibold" });
 
         void Row(string emoji, string text, Color color)
         {
@@ -497,11 +501,13 @@ public partial class PropertyDetailPage : ContentPage
     {
         var summary = _property.GetSummary();
 
-        ScoreLabel.Text = summary.ReviewCount == 0 ? "—" : RatingUi.Format(summary.OverallAverage);
+        ScoreLabel.Text = summary.HasScore ? RatingUi.Format(summary.OverallAverage) : "—";
         ScoreLabel.TextColor = RatingUi.ColorFor(summary.OverallAverage);
         VerdictLabel.Text = RatingUi.Verdict(summary.OverallAverage);
         VerdictLabel.TextColor = RatingUi.ColorFor(summary.OverallAverage);
-        ReviewCountLabel.Text = summary.ReviewCount == 0 ? "No reviews yet" : $"out of 5 • {RatingUi.Plural(summary.ReviewCount, "review")}";
+        ReviewCountLabel.Text = summary.ReviewCount == 0 ? "No reviews yet"
+            : summary.HasScore ? $"out of 5 • {RatingUi.Plural(summary.ReviewCount, "review")}"
+            : $"{summary.ReviewCount} of {RatingSummary.MinReviewsForScore} reviews for a score";
 
         BreakdownContainer.Children.Clear();
         if (summary.ReviewCount == 0)
@@ -515,20 +521,29 @@ public partial class PropertyDetailPage : ContentPage
         var parts = new List<string>();
         if (current > 0) parts.Add($"{current} current");
         if (former > 0) parts.Add($"{former} former");
+        var lead = summary.HasScore ? "Based on" : "So far:";
         TenancyMixLabel.Text = parts.Count == 0
-            ? $"Based on {RatingUi.Plural(summary.ReviewCount, "tenant review")}"
-            : $"Based on {string.Join(" and ", parts)} tenant{(current + former == 1 ? "" : "s")}" +
+            ? $"{lead} {RatingUi.Plural(summary.ReviewCount, "tenant review")}"
+            : $"{lead} {string.Join(" and ", parts)} tenant{(current + former == 1 ? "" : "s")}" +
               (current + former < summary.ReviewCount ? $" (+{summary.ReviewCount - current - former} more)" : "");
 
         if (summary.WouldRentAgainShare is { } share)
             TenancyMixLabel.Text += $"\n{(share >= 0.5 ? "👍" : "👎")} {share:P0} would rent here again";
-        if (summary.VerifiedCount > 0)
+        if (summary.HasScore && summary.VerifiedCount > 0)
             TenancyMixLabel.Text += $"\n✓ {summary.VerifiedCount} of {summary.ReviewCount} from verified tenants, which count double";
 
-        BreakdownContainer.Add(RatingUi.CategoryBar("🔧  Maintenance", summary.MaintenanceAvg));
-        BreakdownContainer.Add(RatingUi.CategoryBar("💬  Communication", summary.CommunicationAvg));
-        BreakdownContainer.Add(RatingUi.CategoryBar("🏠  Habitability", summary.HabitabilityAvg));
-        BreakdownContainer.Add(RatingUi.CategoryBar("📄  Lease fairness", summary.LeaseFairnessAvg));
+        if (summary.HasScore)
+        {
+            BreakdownContainer.Add(RatingUi.CategoryBar("🔧  Maintenance", summary.MaintenanceAvg));
+            BreakdownContainer.Add(RatingUi.CategoryBar("💬  Communication", summary.CommunicationAvg));
+            BreakdownContainer.Add(RatingUi.CategoryBar("🏠  Habitability", summary.HabitabilityAvg));
+            BreakdownContainer.Add(RatingUi.CategoryBar("📄  Lease fairness", summary.LeaseFairnessAvg));
+        }
+        else
+        {
+            BreakdownContainer.Add(RatingUi.Muted(
+                $"A score and category ratings appear after {RatingSummary.MinReviewsForScore} reviews.", 13));
+        }
 
         if (summary.TopTags is { Count: > 0 } tags)
         {
@@ -604,8 +619,10 @@ public partial class PropertyDetailPage : ContentPage
                 : RatingUi.Pill("👎 Wouldn't rent again", RatingUi.Poor, "PoorTintLight", "PoorTintDark"));
         if (r.Verification == VerificationStatus.Verified)
             pills.Add(RatingUi.Pill("✓ Verified tenant", RatingUi.Good, "GoodTintLight", "GoodTintDark"));
+#if DEBUG // nothing checks documents yet, so release builds don't promise a check
         else if (r.Verification == VerificationStatus.Pending)
             pills.Add(RatingUi.Pill("⏳ Verification pending", RatingUi.Okay, "OkayTintLight", "OkayTintDark"));
+#endif
         foreach (var pill in pills.Children.OfType<View>())
             pill.Margin = new Thickness(0, 0, 6, 4);
         who.Add(pills);

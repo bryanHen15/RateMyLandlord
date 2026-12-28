@@ -28,7 +28,7 @@ public class AboutPage : ContentPage
         body.Add(AppearanceSection());
         body.Add(Section("⭐  How scores work",
             "Each review rates maintenance, communication, habitability and lease fairness from 1 to 5. " +
-            "A building's score is the average, and reviews from verified tenants count double. " +
+            "A building gets a score once it has 3 reviews: their average. Any review already marked verified counts double. " +
             "\"Would rent again\" shows the share of reviewers who said yes."));
         body.Add(Section("🏛️  Where the public records come from",
             "New York City: the Department of Housing Preservation and Development (violations, registrations, housing court cases, bedbug filings), " +

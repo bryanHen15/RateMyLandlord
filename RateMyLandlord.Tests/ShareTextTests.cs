@@ -9,7 +9,7 @@ public class ShareTextTests
     {
         var property = new LandlordProperty("Acme Mgmt", "10 Main St, Bronx")
         {
-            Reviews = [new TenantReview(4, 4, 4, 4, "", "", "Current tenant", WouldRentAgain: true)]
+            Reviews = [.. Enumerable.Range(0, 3).Select(_ => new TenantReview(4, 4, 4, 4, "", "", "Current tenant", WouldRentAgain: true))]
         };
         var report = new PublicRecordReport(
             new BuildingMatch("10 Main St", "10 Main St, Bronx", "Bronx", "2000000001", "2000001"),
@@ -19,12 +19,25 @@ public class ShareTextTests
         var text = ShareText.ForBuilding(property, report);
 
         Assert.Contains("10 Main St, Bronx", text);
-        Assert.Contains("★ 4.0/5 from 1 renter review", text);
+        Assert.Contains("★ 4.0/5 from 3 renter reviews", text);
         Assert.Contains("100% would rent again", text);
         Assert.Contains("1 immediately hazardous and 2 hazardous", text);
         Assert.Contains("tenant harassment finding", text);
         Assert.Contains("2 evictions in 3 years", text);
         Assert.DoesNotContain("bedbugs", text);
+    }
+
+    [Fact]
+    public void Shows_no_score_under_three_reviews()
+    {
+        var property = new LandlordProperty("Acme", "1 Main St")
+        {
+            Reviews = [new TenantReview(1, 1, 1, 1, "", "", WouldRentAgain: false)]
+        };
+        var text = ShareText.ForBuilding(property, null);
+        Assert.Contains("1 renter review so far, not enough for a score.", text);
+        Assert.DoesNotContain("★", text);
+        Assert.DoesNotContain("would rent again", text);
     }
 
     [Fact]

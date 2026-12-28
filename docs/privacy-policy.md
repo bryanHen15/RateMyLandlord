@@ -1,6 +1,6 @@
 # Rate My Landlord: Privacy Policy
 
-_Draft, last updated December 16, 2026. Review it (ideally with a lawyer), fill in the contact line, and host it at a public URL before submitting to the app stores._
+_Draft, last updated December 28, 2026. Review it (ideally with a lawyer), fill in the contact line, and host it at a public URL before submitting to the app stores._
 
 Rate My Landlord helps renters look up buildings and landlords and share reviews of where they've lived.
 
@@ -12,11 +12,11 @@ Rate My Landlord helps renters look up buildings and landlords and share reviews
 
 **An anonymous account ID (only when shared reviews are on).** The app signs in anonymously so you can edit or delete your own reviews. We don't ask for your name, email or phone number. The ID and its sign-in tokens are kept in your device's secure storage.
 
-**Proof-of-residence documents.** If you attach a lease, bill or similar document to earn the Verified tenant badge, the app currently only checks the file type and size on your device and records the document type (for example "Lease"). The file is not uploaded or stored. When document checking goes live, documents will be used only to confirm you lived at the address and deleted after the check; this policy will be updated first.
+**Proof-of-residence documents.** The app does not currently ask for any. If document checking is added later, this policy will be updated first.
 
 **Reports.** If you report a review, we store the reason and your anonymous ID.
 
-We do not collect your location, contacts, photos (other than a document you choose), advertising identifiers or analytics, and we don't sell or share personal information with advertisers.
+We do not collect your location, contacts, photos, advertising identifiers or analytics, and we don't sell or share personal information with advertisers.
 
 ## Where it's stored
 
