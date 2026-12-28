@@ -13,7 +13,7 @@ public static class PropertyStore
 
     public static LandlordProperty AddProperty(string landlordOrManager, string propertyAddress)
     {
-        var property = new LandlordProperty(landlordOrManager.Trim(), propertyAddress.Trim());
+        var property = new LandlordProperty(landlordOrManager.Trim(), BuildingAddress(propertyAddress));
         Properties.Add(property);
         Save();
         return property;
@@ -51,8 +51,8 @@ public static class PropertyStore
     /// <summary>Finds an existing property with the same address (ignores case, punctuation and extra spaces).</summary>
     public static LandlordProperty? FindByAddress(string propertyAddress)
     {
-        var key = Normalize(propertyAddress);
-        return Properties.FirstOrDefault(p => Normalize(p.PropertyAddress) == key);
+        var key = AddressKey(propertyAddress);
+        return Properties.FirstOrDefault(p => AddressKey(p.PropertyAddress) == key);
     }
 
     /// <summary>Other properties run by the same landlord / management company.</summary>
@@ -76,7 +76,7 @@ public static class PropertyStore
         string.IsNullOrWhiteSpace(query)
             ? []
             : Properties
-                .Where(p => p.LandlordOrManager.Contains(query.Trim(), StringComparison.OrdinalIgnoreCase))
+                .Where(p => !IsPlaceholderLandlord(p.LandlordOrManager) && p.LandlordOrManager.Contains(query.Trim(), StringComparison.OrdinalIgnoreCase))
                 .GroupBy(p => Normalize(p.LandlordOrManager))
                 .Select(g => (g.First().LandlordOrManager, g.Count()))
                 .OrderByDescending(x => x.Item2)
@@ -93,7 +93,25 @@ public static class PropertyStore
     }
 
     /// <summary>Key used to match the same building across spellings, locally and in the shared database.</summary>
-    public static string AddressKey(string address) => Normalize(address);
+    public static string AddressKey(string address) => Normalize(BuildingAddress(address));
+
+    /// <summary>The building without the apartment: a unit number next to a review would point at the person who wrote it.</summary>
+    public static string BuildingAddress(string address) => NycPublicRecords.CleanAddress(address);
+
+    /// <summary>Shown when no landlord is named. Many unrelated buildings share these, so they are never one landlord.</summary>
+    public static bool IsPlaceholderLandlord(string name) =>
+        string.IsNullOrWhiteSpace(name) || name is "Landlord not registered" or NjPublicRecords.UnknownLandlord or BuildingRegistration.PrivateIndividual;
+
+    /// <summary>Early versions stored an invented review of 124 Maple St. Take it out so it is never shown or uploaded.</summary>
+    public static bool RemoveInventedReview(List<LandlordProperty> properties)
+    {
+        var maple = properties.FirstOrDefault(p => p is { LandlordOrManager: "Maple Street Management", PropertyAddress: "124 Maple St" });
+        if (maple is null || maple.Reviews.RemoveAll(r => r is { Pros: "Close to transit.", Cons: "AC repair took 3 weeks in July." }) == 0)
+            return false;
+        if (maple.Reviews.Count == 0)
+            properties.Remove(maple);
+        return true;
+    }
 
     /// <summary>Raised after shared reviews are merged in, so open pages can refresh.</summary>
     public static event Action? Changed;
@@ -120,7 +138,7 @@ public static class PropertyStore
                 if (loaded is { Count: > 0 })
                 {
                     // Reviews saved before ids existed get one, so they can be edited and synced.
-                    if (EnsureIds(loaded))
+                    if (RemoveInventedReview(loaded) | EnsureIds(loaded))
                         Save(loaded);
                     return loaded;
                 }

@@ -28,6 +28,14 @@ insert into reviews (id, property_key, maintenance, communication, habitability,
     values ('10000000-0000-0000-0000-000000000001', '1 a st', 2, 2, 2, 2, 'edited')
     on conflict (id) do update set maintenance = excluded.maintenance, pros = excluded.pros;
 
+do $$ begin
+    begin
+        update reviews set property_key = '2 b st' where property_key = '1 a st';
+    exception when check_violation then return;
+    end;
+    raise exception 'a review must stay with its building';
+end $$;
+
 -- Renter B can read both reviews but can't tell that one person wrote them, or change them.
 set request.jwt.sub = '00000000-0000-0000-0000-00000000000b';
 do $$
@@ -61,6 +69,14 @@ set request.jwt.sub = '00000000-0000-0000-0000-00000000000a';
 do $$ begin assert (select count(*) from public_reviews where is_mine) = 2, 'A still sees both'; end $$;
 delete from reviews where id = '10000000-0000-0000-0000-000000000002';
 do $$ begin assert (select count(*) from public_reviews) = 1, 'A can delete A''s own review'; end $$;
+
+-- Deleting an account removes its reviews but keeps the buildings.
+reset role;
+delete from auth.users where id = '00000000-0000-0000-0000-00000000000a';
+do $$ begin
+    assert (select count(*) from reviews) = 0, 'reviews go with the account';
+    assert (select count(*) from properties) = 2, 'buildings stay';
+end $$;
 
 set role anon;
 select test.denied('select * from public_reviews');

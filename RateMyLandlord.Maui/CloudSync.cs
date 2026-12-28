@@ -197,8 +197,16 @@ public static class CloudSync
         foreach (var property in PropertyStore.Properties.ToList())
             foreach (var review in property.Reviews.Where(r => r.IsMine && !r.Synced).ToList())
             {
-                await UpsertAsync(session, property, review);
-                MarkSynced(property, review);
+                try
+                {
+                    await UpsertAsync(session, property, review);
+                    MarkSynced(property, review);
+                }
+                catch (HttpRequestException ex) when (ex.StatusCode is not null)
+                {
+                    // The server refused this one review; it must not stop the others or the download.
+                    System.Diagnostics.Debug.WriteLine($"Review {review.Id} was refused: {ex.StatusCode}");
+                }
             }
     }
 
@@ -209,7 +217,7 @@ public static class CloudSync
         using (var req = Request(HttpMethod.Post, "properties?on_conflict=address_key", session))
         {
             req.Headers.Add("Prefer", "resolution=ignore-duplicates,return=minimal");
-            req.Content = JsonContent.Create(new CloudProperty(key, property.PropertyAddress, property.LandlordOrManager), options: Json);
+            req.Content = JsonContent.Create(new CloudProperty(key, PropertyStore.BuildingAddress(property.PropertyAddress), property.LandlordOrManager), options: Json);
             (await Http.SendAsync(req)).EnsureSuccessStatusCode();
         }
 

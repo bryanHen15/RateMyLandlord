@@ -8,7 +8,7 @@ create table if not exists public.properties (
     address_key text primary key,                -- lower-case, punctuation-free address (PropertyStore.AddressKey)
     address     text not null check (length(address) between 3 and 200),
     landlord    text not null check (length(landlord) between 1 and 200),
-    created_by  uuid not null default auth.uid() references auth.users (id) on delete set null,
+    created_by  uuid default auth.uid() references auth.users (id) on delete set null,
     created_at  timestamptz not null default now()
 );
 
@@ -54,6 +54,19 @@ end $$;
 drop trigger if exists reviews_touch on public.reviews;
 create trigger reviews_touch before update on public.reviews
     for each row execute function public.touch_updated_at();
+
+-- A review stays with its building, so a verified badge can't be carried to another address.
+create or replace function public.keep_review_building() returns trigger language plpgsql as $$
+begin
+    if new.property_key is distinct from old.property_key then
+        raise exception 'A review cannot be moved to another building.' using errcode = 'check_violation';
+    end if;
+    return new;
+end $$;
+
+drop trigger if exists reviews_keep_building on public.reviews;
+create trigger reviews_keep_building before update on public.reviews
+    for each row execute function public.keep_review_building();
 
 -- Row-level security ---------------------------------------------------------
 
@@ -124,7 +137,8 @@ create or replace view public.public_reviews with (security_barrier = true) as
            date_trunc('month', created_at at time zone 'utc')::date as created_month,
            coalesce(author_id = auth.uid(), false) as is_mine
     from public.reviews
-    where status = 'visible' or author_id = auth.uid();
+    where status = 'visible' or author_id = auth.uid()
+    order by id;   -- ids are random; insertion order would put one renter's reviews side by side
 
 revoke all on public.public_reviews from public, anon, authenticated;
 grant select on public.public_reviews to authenticated;

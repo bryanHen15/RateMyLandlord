@@ -87,11 +87,7 @@ public partial class PropertyDetailPage : ContentPage
         await OpenLandlordAsync(_property.LandlordOrManager);
 
     /// <summary>False for the placeholders used when a building was looked up but the records name no landlord.</summary>
-    private bool HasKnownLandlord =>
-        !string.IsNullOrWhiteSpace(_property.LandlordOrManager) &&
-        !_property.LandlordOrManager.Equals("Landlord not registered", StringComparison.OrdinalIgnoreCase) &&
-        !_property.LandlordOrManager.Equals(BuildingRegistration.PrivateIndividual, StringComparison.OrdinalIgnoreCase) &&
-        !IsUnknownNewJerseyLandlord;
+    private bool HasKnownLandlord => !PropertyStore.IsPlaceholderLandlord(_property.LandlordOrManager);
 
     private bool IsUnknownNewJerseyLandlord =>
         _property.LandlordOrManager.Equals(NjPublicRecords.UnknownLandlord, StringComparison.OrdinalIgnoreCase);

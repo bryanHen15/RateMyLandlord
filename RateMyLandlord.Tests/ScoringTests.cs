@@ -101,4 +101,29 @@ public class ScoringTests
         Assert.All(ReviewTags.Negative, t => Assert.True(ReviewTags.IsNegative(t)));
         Assert.All(ReviewTags.Positive, t => Assert.False(ReviewTags.IsNegative(t)));
     }
+
+    [Theory]
+    [InlineData("10 Main St Apt 4B")]
+    [InlineData("10 Main St, #4B")]
+    [InlineData("10 Main St, Unit 4B")]
+    public void Unit_numbers_never_reach_the_shared_address(string typed)
+    {
+        Assert.Equal("10 Main St", PropertyStore.BuildingAddress(typed));
+        Assert.Equal("10 main st", PropertyStore.AddressKey(typed));
+    }
+
+    [Fact]
+    public void Invented_review_is_removed_and_real_ones_stay()
+    {
+        var fake = new TenantReview(2, 2, 3, 3, "Close to transit.", "AC repair took 3 weeks in July.");
+        var real = new TenantReview(4, 4, 4, 4, "Quiet.", "");
+        var only = new List<LandlordProperty> { new("Maple Street Management", "124 Maple St") { Reviews = [fake] } };
+        Assert.True(PropertyStore.RemoveInventedReview(only));
+        Assert.Empty(only);
+
+        var mixed = new List<LandlordProperty> { new("Maple Street Management", "124 Maple St") { Reviews = [fake, real] } };
+        Assert.True(PropertyStore.RemoveInventedReview(mixed));
+        Assert.Equal(real, Assert.Single(mixed[0].Reviews));
+        Assert.False(PropertyStore.RemoveInventedReview(mixed));
+    }
 }
