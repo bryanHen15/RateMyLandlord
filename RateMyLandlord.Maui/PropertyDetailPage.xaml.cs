@@ -118,7 +118,7 @@ public partial class PropertyDetailPage : ContentPage
                 ? AddressRegion.IsNewJersey(_property.PropertyAddress)
                     ? "No tenant reviews yet."
                     : "No tenant reviews yet. See their other NYC buildings and violation history."
-                : $"{others} other propert{(others == 1 ? "y" : "ies")} on Rate My Landlord · no reviews yet"
+                : $"{others} other propert{(others == 1 ? "y" : "ies")} on Building Rater · no reviews yet"
             : !combined.HasScore
             ? $"{RatingUi.Plural(combined.ReviewCount, "review")}" +
               (others > 0 ? $" at {theirs.Count} properties" : "") +
@@ -458,7 +458,7 @@ public partial class PropertyDetailPage : ContentPage
         {
             await Share.Default.RequestAsync(new ShareTextRequest
             {
-                Title = $"Rate My Landlord: {_property.PropertyAddress}",
+                Title = $"Building Rater: {_property.PropertyAddress}",
                 Text = ShareText.ForBuilding(_property, _report, _njReport)
             });
         }

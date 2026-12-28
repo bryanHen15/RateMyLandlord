@@ -129,7 +129,7 @@ public partial class LandlordPage : ContentPage
         // Listed properties
         ListedContainer.Children.Clear();
         ListedHeader.IsVisible = listed.Count > 0;
-        ListedHeader.Text = $"On Rate My Landlord ({listed.Count})";
+        ListedHeader.Text = $"On Building Rater ({listed.Count})";
         foreach (var p in listed.OrderByDescending(p => p.Reviews.Count))
             ListedContainer.Add(PropertyCards.Build(p, Navigation, showLandlord: false));
 
@@ -164,7 +164,7 @@ public partial class LandlordPage : ContentPage
                 ? "✓  No open hazardous violations"
                 : $"⚠️  {p.BuildingsWithHazards:N0} with open hazards"));
         }
-        HeroStats.Add(HeroPill(listed.Count == 0 ? "⭐  Not reviewed yet" : $"⭐  {listed.Count} on Rate My Landlord"));
+        HeroStats.Add(HeroPill(listed.Count == 0 ? "⭐  Not reviewed yet" : $"⭐  {listed.Count} on Building Rater"));
     }
 
     private static View HeroPill(string text) => new Border

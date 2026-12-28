@@ -1,4 +1,4 @@
-# Rate My Landlord
+# Building Rater
 
 A .NET MAUI app where renters rate landlords and buildings, backed by live NYC public housing records and New Jersey building facts so a building is useful to look up even before anyone has reviewed it.
 

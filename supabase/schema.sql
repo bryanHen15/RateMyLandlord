@@ -1,4 +1,4 @@
--- Rate My Landlord: shared reviews on Supabase.
+-- Building Rater: shared reviews on Supabase.
 -- Run once in the Supabase SQL editor, then turn on Authentication → Providers → Anonymous sign-ins.
 -- Each app install signs in anonymously. Row-level security below means people can read visible
 -- reviews, and can only write, edit or delete their own. Verification and moderation columns can

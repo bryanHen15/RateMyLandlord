@@ -29,10 +29,10 @@
 		<MauiXamlInflator>SourceGen</MauiXamlInflator>
 
 		<!-- Display name -->
-		<ApplicationTitle>Rate My Landlord</ApplicationTitle>
+		<ApplicationTitle>Building Rater</ApplicationTitle>
 
 		<!-- App Identifier. The stores never let you change it after the first upload. -->
-		<ApplicationId>com.bryanhen15.ratemylandlord</ApplicationId>
+		<ApplicationId>com.bryanhen15.buildingrater</ApplicationId>
 
 		<!-- Versions -->
 		<ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>

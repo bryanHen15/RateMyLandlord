@@ -16,7 +16,7 @@ public class AboutPage : ContentPage
         var hero = new Border { Style = RatingUi.Style("Hero") };
         var heroStack = new VerticalStackLayout { Spacing = 8, MaximumWidthRequest = 900 };
         heroStack.Add(new Label { Text = "ABOUT", Style = RatingUi.Style("HeroEyebrow") });
-        heroStack.Add(new Label { Text = "Rate My Landlord", Style = RatingUi.Style("HeroTitle") });
+        heroStack.Add(new Label { Text = "Building Rater", Style = RatingUi.Style("HeroTitle") });
         heroStack.Add(new Label
         {
             Text = "Honest reviews from renters, next to public records for New York City and New Jersey.",

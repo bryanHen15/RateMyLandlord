@@ -1,4 +1,4 @@
-# Rate My Landlord: Community Guidelines
+# Building Rater: Community Guidelines
 
 Reviews help other renters decide where to live, so they need to be honest and fair.
 

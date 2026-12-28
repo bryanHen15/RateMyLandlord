@@ -1,8 +1,8 @@
-# Rate My Landlord: Privacy Policy
+# Building Rater: Privacy Policy
 
 _Draft, last updated December 28, 2026. Review it (ideally with a lawyer), fill in the contact line, and host it at a public URL before submitting to the app stores._
 
-Rate My Landlord helps renters look up buildings and landlords and share reviews of where they've lived.
+Building Rater helps renters look up buildings and management companies and share reviews of where they've lived.
 
 ## What the app collects
 

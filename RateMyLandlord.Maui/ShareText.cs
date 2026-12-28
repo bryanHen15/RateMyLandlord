@@ -57,7 +57,7 @@ public static class ShareText
             sb.AppendLine($"New Jersey records: {string.Join(", ", parts)}.");
         }
 
-        sb.Append("Checked on Rate My Landlord.");
+        sb.Append("Checked on Building Rater.");
         return sb.ToString();
     }
 

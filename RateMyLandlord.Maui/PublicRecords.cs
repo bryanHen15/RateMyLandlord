@@ -101,7 +101,7 @@ public static class NycPublicRecords
     private static HttpClient CreateClient()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("RateMyLandlord/1.0");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("BuildingRater/1.0");
         return client;
     }
 

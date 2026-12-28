@@ -136,7 +136,7 @@ public partial class MainPage : ContentPage
         stack.Add(new Label { Text = looksLikeAddress ? "🏛️" : "🔎", FontSize = 44, HorizontalOptions = LayoutOptions.Center });
         stack.Add(new Label
         {
-            Text = looksLikeAddress ? "No tenant reviews for this address yet" : $"Nothing on Rate My Landlord matches “{query}” yet",
+            Text = looksLikeAddress ? "No tenant reviews for this address yet" : $"Nothing on Building Rater matches “{query}” yet",
             FontSize = 18,
             FontFamily = "OpenSansSemibold",
             HorizontalOptions = LayoutOptions.Center
