@@ -14,7 +14,7 @@ begin
     end;
     raise exception 'should have been denied: %', q;
 end $$;
-grant usage on schema test to authenticated;
+grant usage on schema test to authenticated, anon;
 
 set role authenticated;
 
