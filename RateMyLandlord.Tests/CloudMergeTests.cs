@@ -4,12 +4,11 @@ namespace RateMyLandlord.Tests;
 
 public class CloudMergeTests
 {
-    private const string Me = "user-me";
     private const string Key = "10 main st";
 
-    private static CloudReview Remote(string id, string author, int score = 4, string key = Key) =>
-        new(id, key, author, score, score, score, score, "", "", "Former tenant", ["Pests"], true, "Verified", "Lease",
-            new DateTime(2026, 5, 1, 12, 0, 0, DateTimeKind.Utc));
+    private static CloudReview Remote(string id, bool mine = false, int score = 4, string key = Key) =>
+        new(id, key, score, score, score, score, "", "", "Former tenant", ["Pests"], true, "Verified", "Lease",
+            new DateTime(2026, 5, 1), mine);
 
     private static TenantReview Local(string id, bool synced, bool mine = true) =>
         new(3, 3, 3, 3, "", "", "Current tenant", DateTime.Now, Id: id, IsMine: mine, Synced: synced);
@@ -18,7 +17,7 @@ public class CloudMergeTests
     public void Adds_remote_buildings_and_reviews()
     {
         var local = new List<LandlordProperty>();
-        CloudSync.Merge(local, [new CloudProperty(Key, "10 Main St", "Acme")], [Remote("r1", "someone-else")], Me);
+        CloudSync.Merge(local, [new CloudProperty(Key, "10 Main St", "Acme")], [Remote("r1")]);
 
         var property = Assert.Single(local);
         var review = Assert.Single(property.Reviews);
@@ -32,7 +31,7 @@ public class CloudMergeTests
     public void Matches_buildings_by_address_key_and_marks_own_reviews()
     {
         var local = new List<LandlordProperty> { new("Acme", "10 Main St.") };
-        CloudSync.Merge(local, [new CloudProperty(Key, "10 Main St", "Acme")], [Remote("r1", Me)], Me);
+        CloudSync.Merge(local, [new CloudProperty(Key, "10 Main St", "Acme")], [Remote("r1", mine: true)]);
 
         Assert.Single(local);
         Assert.True(Assert.Single(local[0].Reviews).IsMine);
@@ -42,7 +41,7 @@ public class CloudMergeTests
     public void Remote_copy_replaces_local_copy_with_same_id()
     {
         var local = new List<LandlordProperty> { new("Acme", "10 Main St") { Reviews = [Local("r1", synced: false)] } };
-        CloudSync.Merge(local, [], [Remote("r1", Me, score: 5)], Me);
+        CloudSync.Merge(local, [], [Remote("r1", mine: true, score: 5)]);
 
         var review = Assert.Single(local[0].Reviews);
         Assert.Equal(5, review.Maintenance);
@@ -56,7 +55,7 @@ public class CloudMergeTests
         {
             new("Acme", "10 Main St") { Reviews = [Local("unsent", synced: false), Local("deleted", synced: true, mine: false)] }
         };
-        CloudSync.Merge(local, [], [], Me);
+        CloudSync.Merge(local, [], []);
 
         Assert.Equal("unsent", Assert.Single(local[0].Reviews).Id);
     }
@@ -65,9 +64,9 @@ public class CloudMergeTests
     public void Uploaded_reviews_omit_server_controlled_fields()
     {
         var cloud = CloudReview.From(Key, Local("r1", synced: false) with { Verification = VerificationStatus.Verified });
-        Assert.Null(cloud.AuthorId);
+        Assert.Null(cloud.IsMine);
         Assert.Null(cloud.Verification);
-        Assert.Null(cloud.CreatedAt);
+        Assert.Null(cloud.CreatedMonth);
     }
 
     [Fact]

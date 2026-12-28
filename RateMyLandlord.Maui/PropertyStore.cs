@@ -132,25 +132,20 @@ public static class PropertyStore
             }
         }
 
-        // With shared reviews switched on, the real data comes from the server; no demo listing.
-        if (CloudConfig.IsEnabled)
-        {
-            var empty = new List<LandlordProperty>();
-            Save(empty);
-            return empty;
-        }
-
-        var seed = new List<LandlordProperty>
-        {
-            new("Maple Street Management", "124 Maple St")
+        // Never ship an invented review: everyone starts with an empty list.
+        // Debug builds get one listing, clearly marked as made up, so the pages have something to show.
+        var seed = new List<LandlordProperty>();
+#if DEBUG
+        if (!CloudConfig.IsEnabled)
+            seed.Add(new("Sample Management (made up)", "124 Maple St (sample)")
             {
                 Reviews =
                 [
-                    new TenantReview(2, 2, 3, 3, "Close to transit.", "AC repair took 3 weeks in July.", "Former tenant", DateTime.Today.AddMonths(-3),
+                    new TenantReview(2, 2, 3, 3, "Sample text: close to transit.", "Sample text: AC repair took 3 weeks.", "Former tenant", DateTime.Today.AddMonths(-3),
                         Id: Guid.NewGuid().ToString(), IsMine: false, Synced: true)
                 ]
-            }
-        };
+            });
+#endif
         Save(seed);
         return seed;
     }

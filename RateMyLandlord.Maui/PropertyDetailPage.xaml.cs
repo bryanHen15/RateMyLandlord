@@ -90,6 +90,7 @@ public partial class PropertyDetailPage : ContentPage
     private bool HasKnownLandlord =>
         !string.IsNullOrWhiteSpace(_property.LandlordOrManager) &&
         !_property.LandlordOrManager.Equals("Landlord not registered", StringComparison.OrdinalIgnoreCase) &&
+        !_property.LandlordOrManager.Equals(BuildingRegistration.PrivateIndividual, StringComparison.OrdinalIgnoreCase) &&
         !IsUnknownNewJerseyLandlord;
 
     private bool IsUnknownNewJerseyLandlord =>
@@ -315,6 +316,8 @@ public partial class PropertyDetailPage : ContentPage
                     $"{role}: {name}", "Opens the landlord's page");
                 row.Add(link);
             }
+            if (reg.HasIndividual)
+                row.Add(RatingUi.Muted("A private individual is also registered. We don't show people's names.", 13));
             PublicRecordsContainer.Add(row);
         }
 
@@ -614,7 +617,7 @@ public partial class PropertyDetailPage : ContentPage
         var starsRow = new HorizontalStackLayout { Spacing = 8 };
         starsRow.Add(RatingUi.StarsLabel(r.OverallScore, 14));
         if (r.SubmittedOn is { } date)
-            starsRow.Add(RatingUi.Muted(date.ToString("MMM d, yyyy"), 13));
+            starsRow.Add(RatingUi.Muted(date.ToString("MMM yyyy"), 13));
         who.Add(starsRow);
 
         var header = new Grid
@@ -787,7 +790,8 @@ public partial class PropertyDetailPage : ContentPage
     private void RenderOtherProperties()
     {
         OtherPropertiesContainer.Children.Clear();
-        var others = PropertyStore.OtherPropertiesBy(_property);
+        // Placeholders like "Landlord not registered" are not one landlord, so never group buildings by them.
+        var others = HasKnownLandlord ? PropertyStore.OtherPropertiesBy(_property) : [];
         OtherPropertiesHeader.IsVisible = others.Count > 0;
         OtherPropertiesHeader.Text = $"More from {_property.LandlordOrManager}";
 

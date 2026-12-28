@@ -20,10 +20,13 @@ public record OpenViolationCounts(int A, int B, int C)
 
 public record ComplaintCount(string Type, int Count);
 
-public record BuildingRegistration(string? Owner, string? ManagingAgent)
+public record BuildingRegistration(string? Owner, string? ManagingAgent, bool HasIndividual = false)
 {
     /// <summary>Best name to show as "the landlord": the management company if registered, else the owner.</summary>
-    public string? DisplayLandlord => ManagingAgent ?? Owner;
+    public string? DisplayLandlord => ManagingAgent ?? Owner ?? (HasIndividual ? PrivateIndividual : null);
+
+    /// <summary>Shown instead of a private person's name.</summary>
+    public const string PrivateIndividual = "Private individual";
 }
 
 /// <summary>
@@ -314,28 +317,39 @@ public static class NycPublicRecords
 
             var contacts = await SoqlAsync("feu5-w2e2", ("$where", $"registrationid={regId}"));
 
-            string? NameOf(params string[] types)
-            {
-                foreach (var type in types)
-                {
-                    var c = contacts.FirstOrDefault(x => Str(x, "type") == type);
-                    if (c.ValueKind != JsonValueKind.Object) continue;
-                    var corp = Str(c, "corporationname");
-                    if (!string.IsNullOrWhiteSpace(corp)) return ToTitle(corp);
-                    var person = $"{Str(c, "firstname")} {Str(c, "lastname")}".Trim();
-                    if (person.Length > 0) return ToTitle(person);
-                }
-                return null;
-            }
-
-            var owner = NameOf("CorporateOwner", "IndividualOwner", "JointOwner");
-            var agent = NameOf("Agent");
-            return owner is null && agent is null ? null : new BuildingRegistration(owner, agent);
+            return SummarizeContacts(contacts);
         }
         catch (HttpRequestException)
         {
             return null; // registration is a nice-to-have; don't fail the whole report
         }
+    }
+
+    /// <summary>
+    /// Company names only. HPD also lists private people as owners and agents; the app says that a person is
+    /// registered but never shows or keeps the name (App Store guideline 5.1.1(viii), and tenants' and owners' privacy).
+    /// </summary>
+    internal static BuildingRegistration? SummarizeContacts(IReadOnlyList<JsonElement> contacts)
+    {
+        var individual = false;
+
+        string? CompanyFor(params string[] types)
+        {
+            foreach (var type in types)
+                foreach (var c in contacts.Where(x => Str(x, "type") == type))
+                {
+                    var company = Str(c, "corporationname");
+                    if (type is "CorporateOwner" or "Agent" && !string.IsNullOrWhiteSpace(company))
+                        return ToTitle(company);
+                    if (!string.IsNullOrWhiteSpace($"{company}{Str(c, "firstname")}{Str(c, "lastname")}"))
+                        individual = true;
+                }
+            return null;
+        }
+
+        var owner = CompanyFor("CorporateOwner", "IndividualOwner", "JointOwner");
+        var agent = CompanyFor("Agent");
+        return owner is null && agent is null && !individual ? null : new BuildingRegistration(owner, agent, individual);
     }
 
     // ---------- 5. Red flags: evictions, litigation, bedbugs ----------

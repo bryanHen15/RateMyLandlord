@@ -12,11 +12,14 @@ public record CloudProperty(
     [property: JsonPropertyName("address")] string Address,
     [property: JsonPropertyName("landlord")] string Landlord);
 
-/// <summary>A review as stored in the shared database (snake_case columns, see supabase/schema.sql).</summary>
+/// <summary>
+/// A review as the shared database shows it (snake_case columns, see supabase/schema.sql). The server never
+/// sends an author id: one id across several buildings would let anyone link a renter's reviews together.
+/// It only says whether a review is yours.
+/// </summary>
 public record CloudReview(
     [property: JsonPropertyName("id")] string Id,
     [property: JsonPropertyName("property_key")] string PropertyKey,
-    [property: JsonPropertyName("author_id")] string? AuthorId,
     [property: JsonPropertyName("maintenance")] int Maintenance,
     [property: JsonPropertyName("communication")] int Communication,
     [property: JsonPropertyName("habitability")] int Habitability,
@@ -28,21 +31,22 @@ public record CloudReview(
     [property: JsonPropertyName("would_rent_again")] bool? WouldRentAgain,
     [property: JsonPropertyName("verification")] string? Verification,
     [property: JsonPropertyName("proof_type")] string? ProofType,
-    [property: JsonPropertyName("created_at")] DateTime? CreatedAt)
+    [property: JsonPropertyName("created_month")] DateTime? CreatedMonth,
+    [property: JsonPropertyName("is_mine")] bool? IsMine)
 {
     public static CloudReview From(string propertyKey, TenantReview r) => new(
         r.Id ?? throw new InvalidOperationException("Review has no id."),
-        propertyKey, null,
+        propertyKey,
         r.Maintenance, r.Communication, r.Habitability, r.LeaseFairness,
         r.Pros, r.Cons, r.TenancyStatus, r.Tags?.ToArray(), r.WouldRentAgain,
-        null, r.ProofType, null); // author, verification and dates are set by the server
+        null, r.ProofType, null, null); // author, verification and dates are set by the server
 
-    public TenantReview ToReview(string? myUserId) => new(
+    public TenantReview ToReview() => new(
         Maintenance, Communication, Habitability, LeaseFairness, Pros, Cons, TenancyStatus,
-        CreatedAt?.ToLocalTime(),
+        CreatedMonth,
         Enum.TryParse<VerificationStatus>(Verification, out var v) ? v : VerificationStatus.None,
         ProofType, Tags, WouldRentAgain, Id,
-        IsMine: myUserId is not null && AuthorId == myUserId,
+        IsMine: IsMine == true,
         Synced: true);
 }
 
@@ -82,14 +86,14 @@ public static class CloudSync
             var session = await EnsureSessionAsync();
             await UploadPendingAsync(session);
 
-            var properties = await GetAllAsync<CloudProperty>(session, "properties", "select=address_key,address,landlord");
-            var reviews = await GetAllAsync<CloudReview>(session, "reviews",
-                "select=id,property_key,author_id,maintenance,communication,habitability,lease_fairness,pros,cons," +
-                "tenancy_status,tags,would_rent_again,verification,proof_type,created_at");
+            var properties = await GetAllAsync<CloudProperty>(session, "properties", "select=address_key,address,landlord&order=address_key.asc");
+            var reviews = await GetAllAsync<CloudReview>(session, "public_reviews",
+                "select=id,property_key,maintenance,communication,habitability,lease_fairness,pros,cons," +
+                "tenancy_status,tags,would_rent_again,verification,proof_type,created_month,is_mine&order=id.asc");
 
             MainThread.BeginInvokeOnMainThread(() =>
             {
-                Merge(PropertyStore.Properties, properties, reviews, session.UserId);
+                Merge(PropertyStore.Properties, properties, reviews);
                 PropertyStore.NotifyChanged();
             });
         }
@@ -146,7 +150,7 @@ public static class CloudSync
     /// hidden by a moderator) are removed.
     /// </summary>
     public static void Merge(List<LandlordProperty> local, IEnumerable<CloudProperty> remoteProperties,
-        IEnumerable<CloudReview> remoteReviews, string? myUserId)
+        IEnumerable<CloudReview> remoteReviews)
     {
         var byKey = new Dictionary<string, LandlordProperty>();
         foreach (var p in local)
@@ -175,7 +179,7 @@ public static class CloudSync
             foreach (var cr in incoming)
             {
                 var index = property.Reviews.FindIndex(r => r.Id == cr.Id);
-                var review = cr.ToReview(myUserId);
+                var review = cr.ToReview();
                 if (index >= 0)
                     property.Reviews[index] = review;
                 else
@@ -234,7 +238,7 @@ public static class CloudSync
         var all = new List<T>();
         for (var offset = 0; ; offset += pageSize)
         {
-            using var req = Request(HttpMethod.Get, $"{table}?{query}&order=created_at.asc&limit={pageSize}&offset={offset}", session);
+            using var req = Request(HttpMethod.Get, $"{table}?{query}&limit={pageSize}&offset={offset}", session);
             using var res = await Http.SendAsync(req);
             res.EnsureSuccessStatusCode();
             var page = await res.Content.ReadFromJsonAsync<List<T>>() ?? [];

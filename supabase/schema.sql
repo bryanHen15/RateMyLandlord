@@ -70,8 +70,9 @@ create policy "add properties" on public.properties
     for insert to authenticated with check (created_by = auth.uid());
 
 drop policy if exists "read visible or own reviews" on public.reviews;
-create policy "read visible or own reviews" on public.reviews
-    for select to authenticated using (status = 'visible' or author_id = auth.uid());
+drop policy if exists "read own reviews" on public.reviews;
+create policy "read own reviews" on public.reviews
+    for select to authenticated using (author_id = auth.uid());
 
 drop policy if exists "write own reviews" on public.reviews;
 create policy "write own reviews" on public.reviews
@@ -94,10 +95,15 @@ create policy "file reports" on public.review_reports
 
 revoke all on public.properties, public.reviews, public.review_reports from anon, authenticated;
 
-grant select on public.properties to authenticated;
+-- created_by and created_at stay hidden: whoever added a building usually wrote its first review.
+grant select (address_key, address, landlord) on public.properties to authenticated;
 grant insert (address_key, address, landlord) on public.properties to authenticated;
 
-grant select, delete on public.reviews to authenticated;
+-- The app reads everyone's reviews through public_reviews below. Saving is an upsert, which needs to read back
+-- the columns it writes; the row policy above limits that to the person's own reviews.
+grant select (id, property_key, maintenance, communication, habitability, lease_fairness,
+              pros, cons, tenancy_status, tags, would_rent_again, proof_type), delete
+    on public.reviews to authenticated;
 grant insert (id, property_key, maintenance, communication, habitability, lease_fairness,
               pros, cons, tenancy_status, tags, would_rent_again, proof_type)
     on public.reviews to authenticated;
@@ -107,6 +113,21 @@ grant update (id, property_key, maintenance, communication, habitability, lease_
     on public.reviews to authenticated;
 
 grant insert (review_id, reason) on public.review_reports to authenticated;
+
+-- What the app may read about reviews. It leaves out author_id (the same id on several buildings would link a
+-- renter's reviews together and could unmask them) and rounds the date to the month.
+-- The view runs with its owner's rights, so it repeats the visible-or-own rule itself.
+create or replace view public.public_reviews with (security_barrier = true) as
+    select id, property_key, maintenance, communication, habitability, lease_fairness, pros, cons,
+           tenancy_status, tags, would_rent_again, verification,
+           case when author_id = auth.uid() then proof_type end as proof_type,
+           date_trunc('month', created_at at time zone 'utc')::date as created_month,
+           coalesce(author_id = auth.uid(), false) as is_mine
+    from public.reviews
+    where status = 'visible' or author_id = auth.uid();
+
+revoke all on public.public_reviews from public, anon, authenticated;
+grant select on public.public_reviews to authenticated;
 
 -- Moderation: in the dashboard, open review_reports, and set reviews.status = 'hidden'
 -- (or verification = 'Verified' / 'Rejected' after checking a document).

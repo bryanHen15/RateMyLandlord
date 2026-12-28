@@ -8,7 +8,7 @@ A .NET MAUI app where renters rate landlords and buildings, backed by live NYC p
 - **Property pages**: tenant rating breakdown (maintenance, communication, habitability, lease fairness), reviews, and an **NYC public records** card:
   - open HPD violations by class (A non-hazardous, B hazardous, C immediately hazardous)
   - 311 housing complaints from the last 12 months
-  - latest open violations and the HPD-registered owner / managing agent
+  - latest open violations and the HPD-registered company or managing agent (private people's names are never shown)
   - **red flags**: marshal evictions (3 years), open HPD housing court cases, tenant harassment findings, and bedbugs from the owner's latest annual filing
   - "whole lot" vs "just this building" for tax lots with several buildings
 - **New Jersey addresses**: statewide address matching, with property type, year built and number of homes where the state has them. Typing a street without a town offers matching NJ addresses. The state removes owner names from this data, so the renter enters the landlord when writing a review, and there is no violations data.
