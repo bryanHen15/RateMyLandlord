@@ -1,0 +1,140 @@
+namespace RateMyLandlord.Maui;
+
+/// <summary>
+/// Reports, disputes and appeals, oldest first. Every decision needs a reason and is logged by the database.
+/// Only people in the moderators table get anything back from the server.
+/// </summary>
+public class ModerationPage : ContentPage
+{
+    private readonly VerticalStackLayout _items = new() { Padding = 24, Spacing = 16, MaximumWidthRequest = 948 };
+
+    public ModerationPage()
+    {
+        Title = "Moderation";
+        Content = new ScrollView { Content = _items };
+    }
+
+    protected override async void OnAppearing()
+    {
+        base.OnAppearing();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _items.Clear();
+        List<ModerationItem> queue;
+        List<RemovedReview> removed;
+        try
+        {
+            queue = await CloudSync.ModerationQueueAsync();
+            removed = await CloudSync.RemovedReviewsAsync();
+        }
+        catch (Exception)
+        {
+            _items.Add(RatingUi.Muted("Couldn't load the queue. Check your connection and that this ID is a moderator."));
+            return;
+        }
+
+        _items.Add(new Label
+        {
+            Text = queue.Count == 0 ? "Nothing is waiting." : $"{RatingUi.Plural(queue.Count, "review")} waiting",
+            Style = RatingUi.Style("SectionTitle")
+        });
+        foreach (var item in queue)
+            _items.Add(Card(item));
+
+        if (removed.Count == 0) return;
+        _items.Add(new Label { Text = "Removed", Style = RatingUi.Style("SectionTitle") });
+        foreach (var review in removed)
+        {
+            var stack = new VerticalStackLayout { Spacing = 8 };
+            stack.Add(RatingUi.Muted(review.Building, 12));
+            stack.Add(new Label { Text = $"{review.Pros}\n{review.Cons}".Trim(), FontSize = 15 });
+            stack.Add(RatingUi.Muted($"Removed because: {review.Reason}", 13));
+            var restore = Decision("↩  Restore", "Why does it go back up? Kept in the log.",
+                note => CloudSync.ModerateAsync(review.ReviewId, "restore", note));
+            restore.HorizontalOptions = LayoutOptions.Start;
+            stack.Add(restore);
+            _items.Add(RatingUi.Card(stack));
+        }
+    }
+
+    private View Card(ModerationItem item)
+    {
+        var stack = new VerticalStackLayout { Spacing = 8 };
+        void Add(string heading, string? text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return;
+            stack.Add(RatingUi.Muted(heading, 12));
+            stack.Add(new Label { Text = text, FontSize = 15 });
+        }
+
+        Add("BUILDING", item.Building);
+        Add("GOOD", item.Pros);
+        Add("WATCH OUT FOR", item.Cons);
+        if (item.Status == "hidden") stack.Add(RatingUi.Muted("Hidden at the moment."));
+        if (item.Reports > 0) Add(RatingUi.Plural((int)item.Reports, "report").ToUpperInvariant(), string.Join(", ", item.ReportReasons ?? []));
+        Add("DISPUTE", item.DisputeReason);
+        Add("APPEAL FROM THE PERSON WHO DISPUTED", item.FilerAppeal);
+        Add("APPEAL FROM THE WRITER", item.AuthorAppeal);
+
+        var row = new HorizontalStackLayout { Spacing = 8 };
+        var audience = item.DisputeId is null ? "Kept in the log." : "The writer and whoever disputed it can read this.";
+        row.Add(Decision("✓  Keep", $"Why does it stay up? {audience}", note => item.DisputeId is { } id
+            ? CloudSync.DecideDisputeAsync(id, remove: false, note)
+            : CloudSync.ModerateAsync(item.ReviewId, "restore", note)));
+        row.Add(Decision("✕  Remove", $"Which rule does it break? {audience}", note => item.DisputeId is { } id
+            ? CloudSync.DecideDisputeAsync(id, remove: true, note)
+            : CloudSync.ModerateAsync(item.ReviewId, "hide", note)));
+        var reply = new Button { Text = "🏢  Reply", Style = RatingUi.Style("Chip") };
+        reply.Clicked += async (_, _) => await ModeratorActions.PostReplyAsync(this, item.ReviewId);
+        row.Add(reply);
+        stack.Add(row);
+        return RatingUi.Card(stack);
+    }
+
+    private Button Decision(string label, string question, Func<string, Task> decide)
+    {
+        var button = new Button { Text = label, Style = RatingUi.Style("Chip") };
+        button.Clicked += async (_, _) =>
+        {
+            var note = await DisplayPromptAsync(label.Trim('✓', '✕', '↩', ' '), question,
+                "Save", "Cancel", maxLength: 500);
+            if (string.IsNullOrWhiteSpace(note)) return;
+            button.IsEnabled = false;
+            try
+            {
+                await decide(note.Trim());
+                await LoadAsync();
+            }
+            catch (Exception)
+            {
+                button.IsEnabled = true;
+                await DisplayAlertAsync("Not saved", "Check your connection and try again.", "OK");
+            }
+        };
+        return button;
+    }
+}
+
+/// <summary>Actions a moderator can take from the queue or from a building page.</summary>
+public static class ModeratorActions
+{
+    public static async Task PostReplyAsync(Page page, string reviewId)
+    {
+        var body = await page.DisplayPromptAsync("Company reply", "The company's words, shown under the review.", "Next", "Cancel", maxLength: 2000);
+        if (string.IsNullOrWhiteSpace(body)) return;
+        var check = await page.DisplayPromptAsync("Who sent it?", "How did you check it came from the company? Kept in the log.", "Post", "Cancel", maxLength: 500);
+        if (string.IsNullOrWhiteSpace(check)) return;
+        try
+        {
+            await CloudSync.PostReplyAsync(reviewId, body.Trim(), check.Trim());
+            await page.DisplayAlertAsync("Reply posted", "Readers see it under the review.", "OK");
+        }
+        catch (Exception)
+        {
+            await page.DisplayAlertAsync("Not posted", "A reply can't contain contact details, links or threats. Check your connection too.", "OK");
+        }
+    }
+}

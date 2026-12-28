@@ -64,6 +64,7 @@ select test.fails($q$insert into disputes (review_id, role, reason)
     values ('20000000-0000-0000-0000-000000000001', 'other', 'This never happened.')$q$, '42501');
 select test.fails($q$select moderate_review('20000000-0000-0000-0000-000000000001', 'hide', 'x')$q$, '42501');
 select test.fails($q$select * from moderation_queue()$q$, '42501');
+do $$ begin assert not is_moderator(); end $$;
 select test.fails($q$select post_reply('20000000-0000-0000-0000-000000000001', 'hi', 'x')$q$, '42501');
 reset role;
 update reviews set publish_at = now() - interval '1 minute';
@@ -148,10 +149,14 @@ set request.jwt.sub = '00000000-0000-0000-0000-00000000000d';
 insert into disputes (review_id, role, reason)
     values ('20000000-0000-0000-0000-000000000001', 'other', 'I doubt this account.');
 set request.jwt.sub = '00000000-0000-0000-0000-00000000000c';
-select moderate_review('20000000-0000-0000-0000-000000000001', 'hide', 'names a neighbour');
-select decide_dispute((select open_dispute from moderation_queue()), false, 'The dispute itself is unfounded.');
+select test.fails($q$select moderate_review('20000000-0000-0000-0000-000000000001', 'hide', 'x')$q$, '23514');
+select decide_dispute((select open_dispute from moderation_queue()), true, 'names a neighbour');
+do $$ begin assert (select count(*) from removed_by_moderators()) = 1; end $$;
 set request.jwt.sub = '00000000-0000-0000-0000-00000000000a';
-do $$ begin assert (select is_hidden from public_reviews), 'still hidden'; end $$;
+do $$ begin assert (select is_hidden from public_reviews), 'hidden'; end $$;
+select test.fails('select * from removed_by_moderators()', '42501');
+-- A hidden review can't be reported back into the queue.
+select test.fails($q$insert into review_reports (review_id, reason) values ('20000000-0000-0000-0000-000000000001', 'x')$q$, '42501');
 
 -- "Keep" on one dispute doesn't restore a review while the appeal of its removal is still waiting.
 set role authenticated;

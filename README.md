@@ -53,7 +53,7 @@ Off by default: with no settings the app keeps reviews on the device only. To sw
 3. Authentication → Providers → turn on **Anonymous sign-ins**.
 4. Copy the project URL and the **anon public** key into `RateMyLandlord.Maui/CloudConfig.cs`. Never put the `service_role` key in the app.
 
-Each install signs in anonymously, so people can edit and delete only their own reviews, and report or dispute other people's. Moderate from the Supabase SQL editor (every action is logged with your reason):
+Each install signs in anonymously, so people can edit and delete only their own reviews, and report or dispute other people's. To moderate in the app, open About, tap **Copy my anonymous ID** and add it in the SQL editor with `insert into moderators values ('<id>');`. A **Moderation** button appears. That ID lives only on that device, so before launch moderators should get their own sign-in with a second factor. The same actions work in the SQL editor (every one is logged with your reason):
 
 ```sql
 select * from moderation_queue();                          -- reports, disputes and appeals
@@ -81,6 +81,7 @@ RateMyLandlord.Maui/
   CloudConfig.cs, CloudSync.cs   Shared reviews via Supabase (off until configured)
   ReviewRules.cs          Rules text and the check on what people type
   AboutPage.cs            About tab
+  ModerationPage.cs       Reports, disputes and appeals, for people in the moderators table
 supabase/schema.sql       Database tables and security rules for shared reviews
 docs/                     Privacy policy and community guidelines (drafts)
   RatingUi.cs, PropertyCards.cs   Shared UI pieces (badges, bars, star control, cards)

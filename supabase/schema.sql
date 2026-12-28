@@ -306,6 +306,12 @@ begin
     end if;
 end $$;
 
+-- So the app knows whether to show the moderator screen. The actions check again for themselves.
+create or replace function public.is_moderator() returns boolean
+language sql stable security definer set search_path = public as $$
+    select exists (select 1 from moderators where user_id = auth.uid())
+$$;
+
 -- Every change of status or badge is logged, however it was made.
 create or replace function public.log_moderation() returns trigger
 language plpgsql security definer set search_path = public as $$
@@ -339,6 +345,11 @@ begin
     end if;
     select status into was from reviews where id = p_review for update;
     if was is null then raise exception 'No such review.' using errcode = 'no_data_found'; end if;
+    -- A removal with a dispute waiting must go through decide_dispute, or the writer gets no notice or appeal.
+    if p_action = 'hide' and was = 'visible' and coalesce(current_setting('app.deciding', true), '') <> 'yes'
+       and exists (select 1 from disputes where review_id = p_review and status in ('received', 'appealed')) then
+        raise exception 'Decide the open dispute on this review instead.' using errcode = 'check_violation';
+    end if;
     perform set_config('app.reason', p_reason, true);
     update reviews set
         status       = case p_action when 'hide' then 'hidden' when 'restore' then 'visible' else status end,
@@ -383,6 +394,22 @@ begin
                                          where x.review_id = r.id and x.resolved_at is null));
 end $$;
 
+-- Removed reviews, newest first, so a removal can be undone.
+create or replace function public.removed_by_moderators()
+returns table (review_id uuid, property_key text, pros text, cons text, reason text)
+language plpgsql security definer set search_path = public as $$
+begin
+    perform require_moderator();
+    return query
+        select r.id, r.property_key, r.pros, r.cons,
+               coalesce((select l.reason from moderation_log l
+                         where l.review_id = r.id and l.action = 'hide' order by l.id desc limit 1), '')
+        from reviews r
+        where r.status = 'hidden'
+        order by r.updated_at desc
+        limit 50;
+end $$;
+
 create or replace function public.post_reply(p_review uuid, p_body text, p_reason text) returns void
 language plpgsql security definer set search_path = public as $$
 begin
@@ -413,7 +440,9 @@ begin
 
     -- Only undo what a dispute did: "keep" never restores a review hidden for another reason.
     if p_remove and current = 'visible' then
+        perform set_config('app.deciding', 'yes', true);
         perform moderate_review(d.review_id, 'hide', p_note);
+        perform set_config('app.deciding', '', true);
         update disputes set hid_review = true where id = p_dispute;
     elsif not p_remove
           and exists (select 1 from disputes x where x.review_id = d.review_id and x.hid_review)
@@ -529,7 +558,7 @@ create policy "delete own reviews" on public.reviews
 
 drop policy if exists "file reports" on public.review_reports;
 create policy "file reports" on public.review_reports
-    for insert to authenticated with check (reporter_id = auth.uid());
+    for insert to authenticated with check (reporter_id = auth.uid() and public.is_published(review_id));
 -- No select policy on review_reports: only the dashboard / service_role can read them.
 
 -- Column privileges: the app can't set verification, status or dates itself ------
@@ -547,12 +576,14 @@ grant select (id, review_id, role, reason, status, decision_note, filer_appealed
 revoke all on function public.require_moderator(), public.moderate_review(uuid, text, text), public.moderation_queue(),
     public.post_reply(uuid, text, text), public.decide_dispute(bigint, boolean, text),
     public.appeal_dispute(bigint, text), public.my_review_notices(), public.delete_my_account(),
-    public.content_problem(text), public.is_published(uuid), public.save_review(text, text, jsonb)
+    public.content_problem(text), public.is_published(uuid), public.save_review(text, text, jsonb), public.is_moderator(),
+    public.removed_by_moderators()
     from public, anon, authenticated;
 grant execute on function public.moderate_review(uuid, text, text), public.moderation_queue(),
     public.post_reply(uuid, text, text), public.decide_dispute(bigint, boolean, text),
     public.appeal_dispute(bigint, text), public.my_review_notices(), public.delete_my_account(),
-    public.is_published(uuid), public.save_review(text, text, jsonb)
+    public.is_published(uuid), public.save_review(text, text, jsonb), public.is_moderator(),
+    public.removed_by_moderators()
     to authenticated;
 
 -- The app reads everyone's reviews through public_reviews below. It may delete its own.

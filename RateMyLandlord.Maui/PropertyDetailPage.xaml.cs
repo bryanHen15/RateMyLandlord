@@ -797,9 +797,38 @@ public partial class PropertyDetailPage : ContentPage
             RenderDetails();
         };
         row.Add(block);
+
+        if (CloudSync.IsModerator && review.Id is not null)
+        {
+            var moderate = new Button { Text = "🛡  Moderate", Style = RatingUi.Style("Chip") };
+            moderate.Clicked += async (_, _) => await ModerateAsync(review);
+            row.Add(moderate);
+        }
         foreach (var child in row.Children.OfType<View>())
             child.Margin = new Thickness(8, 0, 0, 6);
         return row;
+    }
+
+    private async Task ModerateAsync(TenantReview review)
+    {
+        const string Reply = "Post company reply", Hide = "Remove review";
+        var choice = await DisplayActionSheetAsync("Moderate", "Cancel", null, Reply, Hide);
+        if (choice == Reply)
+            await ModeratorActions.PostReplyAsync(this, review.Id!);
+        if (choice != Hide)
+            return;
+        var reason = await DisplayPromptAsync("Remove review", "Which rule does it break? Kept in the log. You can restore it from About, Moderation.", "Remove", "Cancel", maxLength: 500);
+        if (string.IsNullOrWhiteSpace(reason))
+            return;
+        try
+        {
+            await CloudSync.ModerateAsync(review.Id!, "hide", reason.Trim());
+            await CloudSync.SyncAsync();
+        }
+        catch (Exception)
+        {
+            await DisplayAlertAsync("Not removed", "If this review has an open dispute, decide it from About, Moderation. Otherwise check your connection.", "OK");
+        }
     }
 
     private View BuildDisputeAction(TenantReview review)

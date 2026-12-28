@@ -86,6 +86,27 @@ public record ReviewNotice(
     [property: JsonPropertyName("note")] string? Note,
     [property: JsonPropertyName("can_appeal")] bool CanAppeal);
 
+/// <summary>A review waiting for a moderator. It never says who wrote it, reported it or disputed it.</summary>
+public record ModerationItem(
+    [property: JsonPropertyName("review_id")] string ReviewId,
+    [property: JsonPropertyName("property_key")] string Building,
+    [property: JsonPropertyName("pros")] string Pros,
+    [property: JsonPropertyName("cons")] string Cons,
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("reports")] long Reports,
+    [property: JsonPropertyName("report_reasons")] string[]? ReportReasons,
+    [property: JsonPropertyName("open_dispute")] long? DisputeId,
+    [property: JsonPropertyName("dispute_reason")] string? DisputeReason,
+    [property: JsonPropertyName("filer_appeal")] string? FilerAppeal,
+    [property: JsonPropertyName("author_appeal")] string? AuthorAppeal);
+
+public record RemovedReview(
+    [property: JsonPropertyName("review_id")] string ReviewId,
+    [property: JsonPropertyName("property_key")] string Building,
+    [property: JsonPropertyName("pros")] string Pros,
+    [property: JsonPropertyName("cons")] string Cons,
+    [property: JsonPropertyName("reason")] string Reason);
+
 /// <summary>
 /// Shares reviews between users through Supabase (PostgREST + anonymous auth). Every install signs in
 /// anonymously once; row-level security lets people edit and delete only their own reviews.
@@ -121,6 +142,7 @@ public static class CloudSync
         {
             var session = await EnsureSessionAsync();
             await UploadPendingAsync(session);
+            IsModerator = await RpcAsync<bool>("is_moderator", new { });
 
             var properties = await GetAllAsync<CloudProperty>(session, "public_properties", "select=address_key,address,landlord&order=address_key.asc");
             var reviews = await GetAllAsync<CloudReview>(session, "public_reviews",
@@ -249,6 +271,54 @@ public static class CloudSync
         (await Http.SendAsync(request)).EnsureSuccessStatusCode();
     }
 
+    // ---------- moderation (the server refuses all of this to anyone who isn't a moderator) ----------
+
+    public static bool IsModerator { get; private set; }
+
+    public static async Task<bool> RefreshModeratorAsync()
+    {
+        if (!IsEnabled || !await HasAccountAsync()) return IsModerator = false;
+        return IsModerator = await RpcAsync<bool>("is_moderator", new { });
+    }
+
+    /// <summary>This install's anonymous ID, which the database owner adds to the moderators table.</summary>
+    public static Task<string?> MyIdAsync() => SecureStorage.Default.GetAsync(UserIdKey);
+
+    public static Task<List<ModerationItem>> ModerationQueueAsync() =>
+        RpcAsync<List<ModerationItem>>("moderation_queue", new { });
+
+    public static Task<List<RemovedReview>> RemovedReviewsAsync() =>
+        RpcAsync<List<RemovedReview>>("removed_by_moderators", new { });
+
+    /// <param name="action">hide or restore ("restore" on a visible review keeps it and closes its reports).</param>
+    public static Task ModerateAsync(string reviewId, string action, string reason) =>
+        CallAsync("moderate_review", new { p_review = reviewId, p_action = action, p_reason = reason });
+
+    public static Task DecideDisputeAsync(long disputeId, bool remove, string note) =>
+        CallAsync("decide_dispute", new { p_dispute = disputeId, p_remove = remove, p_note = note });
+
+    public static Task PostReplyAsync(string reviewId, string body, string howChecked) =>
+        CallAsync("post_reply", new { p_review = reviewId, p_body = body, p_reason = howChecked });
+
+    private static async Task<HttpResponseMessage> SendRpcAsync(string function, object arguments)
+    {
+        var session = await EnsureSessionAsync();
+        using var request = Request(HttpMethod.Post, $"rpc/{function}", session);
+        request.Content = JsonContent.Create(arguments);
+        var response = await Http.SendAsync(request);
+        response.EnsureSuccessStatusCode();
+        return response;
+    }
+
+    private static async Task CallAsync(string function, object arguments) =>
+        (await SendRpcAsync(function, arguments)).Dispose();
+
+    private static async Task<T> RpcAsync<T>(string function, object arguments)
+    {
+        using var response = await SendRpcAsync(function, arguments);
+        return await response.Content.ReadFromJsonAsync<T>() ?? throw new InvalidOperationException("Empty answer.");
+    }
+
     /// <summary>
     /// Deletes the anonymous account and everything it posted from the shared database. Throws if that can't be
     /// confirmed, so the app never says "deleted" while the reviews are still up.
@@ -280,6 +350,7 @@ public static class CloudSync
             foreach (var key in new[] { AccessTokenKey, RefreshTokenKey, UserIdKey, ExpiresKey })
                 SecureStorage.Default.Remove(key);
             clearDevice();
+            IsModerator = false;
             return !Preferences.Default.Get(LostAccountKey, false);
         }
         finally

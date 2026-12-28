@@ -8,6 +8,7 @@ public class AboutPage : ContentPage
     private const string GuidelinesUrl = "https://github.com/bryanHen15/RateMyLandlord/blob/main/docs/community-guidelines.md";
 
     private readonly VerticalStackLayout _disputes = [];
+    private readonly VerticalStackLayout _moderator = [];
 
     public AboutPage()
     {
@@ -40,7 +41,10 @@ public class AboutPage : ContentPage
             "NJ Office of Information Technology, Office of GIS. The state removes owner names from this data, and it doesn't include violations."));
         body.Add(Section("🤝  Review rules", ReviewRules.Summary, ("Read the community guidelines", GuidelinesUrl)));
         if (CloudSync.IsEnabled)
+        {
             body.Add(_disputes);
+            body.Add(_moderator);
+        }
         body.Add(Section("🔒  Privacy",
             CloudSync.IsEnabled
                 ? "Reviews are published without your name. The app uses an anonymous ID so you can edit or delete your own reviews, " +
@@ -61,6 +65,35 @@ public class AboutPage : ContentPage
     {
         base.OnAppearing();
         await ShowDisputesAsync();
+        await ShowModeratorAsync();
+    }
+
+    /// <summary>A way into the queue for moderators, and the ID needed to make someone one.</summary>
+    private async Task ShowModeratorAsync()
+    {
+        if (!CloudSync.IsEnabled) return;
+        var moderator = false;
+        try { moderator = await CloudSync.RefreshModeratorAsync(); }
+        catch (Exception) { /* offline: leave the button out */ }
+        var id = await CloudSync.MyIdAsync();
+
+        _moderator.Clear();
+        if (moderator)
+        {
+            var open = new Button { Text = "🛡  Moderation", Style = RatingUi.Style("SecondaryButton"), HorizontalOptions = LayoutOptions.Start };
+            open.Clicked += async (_, _) => await Navigation.PushAsync(new ModerationPage());
+            _moderator.Add(open);
+        }
+        if (id is not null)
+        {
+            var copy = new Button { Text = "Copy my anonymous ID", Style = RatingUi.Style("Chip"), HorizontalOptions = LayoutOptions.Start };
+            copy.Clicked += async (_, _) =>
+            {
+                await Clipboard.Default.SetTextAsync(id);
+                copy.Text = "Copied";
+            };
+            _moderator.Add(copy);
+        }
     }
 
     /// <summary>Disputes this person filed, with the decision and the one appeal.</summary>

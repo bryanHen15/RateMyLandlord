@@ -15,6 +15,7 @@ _ = Task.Run(ServeAsync);
 
 var alice = new Phone();
 var bob = new Phone();
+var moderator = new Phone();
 
 // Alice writes a review.
 Use(alice);
@@ -42,14 +43,28 @@ await CloudSync.ReportAsync(theirs, "Spam");
 await CloudSync.DisputeAsync(theirs, "owner_or_manager", "The dates in this review are wrong.");
 var again = await Fails(() => CloudSync.DisputeAsync(theirs, "other", "A second dispute of the same review."));
 Check(again == HttpStatusCode.Conflict, "one dispute per person per review");
-Sql("select decide_dispute((select open_dispute from moderation_queue() limit 1), false, 'First-hand account.')");
+Check(!await CloudSync.RefreshModeratorAsync() && await Fails(() => CloudSync.ModerationQueueAsync()) == HttpStatusCode.Forbidden,
+    "someone who isn't a moderator sees no queue");
+
+// The database owner makes a third install a moderator, who works from the app.
+Use(moderator);
+await CloudSync.SyncAsync();
+Sql($"insert into moderators values ('{await CloudSync.MyIdAsync()}')");
+Check(await CloudSync.RefreshModeratorAsync(), "the new moderator is recognised");
+var item = (await CloudSync.ModerationQueueAsync()).Single();
+Check(item is { Reports: 1, DisputeReason: "The dates in this review are wrong." }, "the queue shows the report and the dispute");
+await CloudSync.DecideDisputeAsync(item.DisputeId!.Value, remove: false, "First-hand account.");
+Use(bob);
 var dispute = (await CloudSync.MyDisputesAsync()).Single();
 Check(dispute is { Status: "kept", CanAppeal: true, Note: "First-hand account." }, "the filer sees the decision");
 await CloudSync.AppealAsync(dispute.Id, "The lease started a year later than stated.");
 Check((await CloudSync.MyDisputesAsync()).Single().Status == "appealed", "the appeal is recorded");
 
 // The appeal removes it; Alice is told, without learning who disputed.
-Sql("select decide_dispute((select open_dispute from moderation_queue() limit 1), true, 'Dates checked.')");
+Use(moderator);
+item = (await CloudSync.ModerationQueueAsync()).Single();
+Check(item.FilerAppeal == "The lease started a year later than stated.", "the moderator reads the appeal");
+await CloudSync.DecideDisputeAsync(item.DisputeId!.Value, remove: true, "Dates checked.");
 Use(bob);
 await CloudSync.SyncAsync();
 Check(PropertyStore.Properties.SelectMany(p => p.Reviews).Count() == 0, "a removed review disappears for readers");
@@ -61,7 +76,10 @@ Check(notice is { Status: "appeal_removed", Note: "Dates checked." }, "the autho
 
 // Restored, with a company reply.
 var id = OnlyReview().Id!;
-Sql($"select moderate_review('{id}', 'restore', 'test'); select post_reply('{id}', 'We replaced the boiler.', 'test')");
+Use(moderator);
+Check((await CloudSync.RemovedReviewsAsync()).Single().ReviewId == id, "the removed review can be found again");
+await CloudSync.ModerateAsync(id, "restore", "Checked again.");
+await CloudSync.PostReplyAsync(id, "We replaced the boiler.", "Sent from the company's address.");
 Use(bob);
 await CloudSync.SyncAsync();
 Check(OnlyReview().Reply == "We replaced the boiler.", "readers see the reply");
@@ -96,7 +114,7 @@ Check(await CloudSync.UploadAsync(OnlyBuilding(), second) is null && OnlyReview(
 // Alice deletes her data.
 await CloudSync.DeleteAccountAsync(() => { PropertyStore.DeleteMyData(); UserLists.ClearAll(); });
 Check(Sql("select count(*) from reviews").Trim() == "0", "her reviews are gone from the server");
-Check(Sql($"select count(*) from auth.users").Trim() == "1", "her account is gone; Bob's stays");
+Check(Sql($"select count(*) from auth.users").Trim() == "2", "her account is gone; the others stay");
 Check(PropertyStore.Properties.Count == 0 && alice.Secrets.Count == 0 && UserLists.AcceptedRules == 0, "her device is cleared");
 Check((await CloudSync.MyDisputesAsync()).Count == 0 && alice.Secrets.Count == 0, "looking at disputes doesn't create a new account");
 Use(bob);
