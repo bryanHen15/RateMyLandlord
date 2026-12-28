@@ -481,6 +481,11 @@ public partial class PropertyDetailPage : ContentPage
                 "Continue", "Cancel", "e.g. Oakwood Property Group", maxLength: 200);
             if (string.IsNullOrWhiteSpace(name))
                 return;
+            if (ReviewRules.Problem(name) is { } problem)
+            {
+                await DisplayAlertAsync("One thing to change", ReviewRules.Message(problem), "OK");
+                return;
+            }
             _property.LandlordOrManager = name.Trim();
             RenderDetails();
         }
@@ -580,12 +585,26 @@ public partial class PropertyDetailPage : ContentPage
         var ordered = _property.Reviews
             .Select((review, index) => (review, index))
             .Where(x => !_verifiedOnly || x.review.IsVerified)
+            .Where(x => x.review.IsMine || !UserLists.IsHidden(x.review.Id))
             .OrderByDescending(x => x.review.IsVerified) // verified tenants first, then newest
             .ThenByDescending(x => x.review.SubmittedOn ?? DateTime.MinValue)
             .ThenByDescending(x => x.index);
 
         foreach (var (review, _) in ordered)
             ReviewsContainer.Add(BuildReviewCard(review));
+
+        var blocked = _property.Reviews.Where(r => !r.IsMine && UserLists.IsHidden(r.Id)).Select(r => r.Id!).ToList();
+        if (blocked.Count > 0)
+        {
+            var show = new Button { Text = $"{RatingUi.Plural(blocked.Count, "blocked review")} · Unblock", Style = RatingUi.Style("Chip"), HorizontalOptions = LayoutOptions.Center };
+            show.Clicked += (_, _) =>
+            {
+                foreach (var id in blocked)
+                    UserLists.SetHidden(id, false);
+                RenderDetails();
+            };
+            ReviewsContainer.Add(show);
+        }
     }
 
     private View BuildReviewCard(TenantReview r)
@@ -623,6 +642,10 @@ public partial class PropertyDetailPage : ContentPage
         else if (r.Verification == VerificationStatus.Pending)
             pills.Add(RatingUi.Pill("⏳ Verification pending", RatingUi.Okay, "OkayTintLight", "OkayTintDark"));
 #endif
+        if (r.IsWaiting)
+            pills.Add(RatingUi.Pill("⏳ Public within 2 days", RatingUi.Okay, "OkayTintLight", "OkayTintDark"));
+        if (r.IsHidden)
+            pills.Add(RatingUi.Pill("Removed by a moderator", RatingUi.Poor, "PoorTintLight", "PoorTintDark"));
         foreach (var pill in pills.Children.OfType<View>())
             pill.Margin = new Thickness(0, 0, 6, 4);
         who.Add(pills);
@@ -679,6 +702,9 @@ public partial class PropertyDetailPage : ContentPage
         if (!string.IsNullOrWhiteSpace(r.Cons))
             stack.Add(Callout("⚠️  Watch out for", r.Cons, RatingUi.Poor, "PoorTintLight", "PoorTintDark"));
 
+        if (!string.IsNullOrWhiteSpace(r.Reply))
+            stack.Add(Callout("🏢  Reply from the company", r.Reply, RatingUi.Brand, "PrimaryTint", "PrimaryTintDark"));
+
 #if DEBUG
         // Until the backend exists there is no moderator, so debug builds let you play one.
         if (r.Verification == VerificationStatus.Pending)
@@ -687,8 +713,8 @@ public partial class PropertyDetailPage : ContentPage
 
         if (r.IsMine)
             stack.Add(BuildOwnerActions(r));
-        else if (CloudSync.IsEnabled)
-            stack.Add(BuildReportAction(r));
+        else
+            stack.Add(BuildReaderActions(r));
 
         return RatingUi.Card(stack);
     }
@@ -715,14 +741,106 @@ public partial class PropertyDetailPage : ContentPage
             RenderDetails();
         };
         var row = new HorizontalStackLayout { Spacing = 8, HorizontalOptions = LayoutOptions.End };
+        if (review.IsHidden && CloudSync.IsEnabled)
+        {
+            var appeal = new Button { Text = "⚖️  Appeal", Style = RatingUi.Style("Chip") };
+            appeal.Clicked += async (_, _) => await AppealRemovalAsync(review);
+            row.Add(appeal);
+        }
         row.Add(edit);
         row.Add(delete);
         return row;
     }
 
+    private async Task AppealRemovalAsync(TenantReview review)
+    {
+        try
+        {
+            var notice = (await CloudSync.MyNoticesAsync()).FirstOrDefault(n => n.ReviewId == review.Id && n.Status == "removed");
+            if (notice is null)
+            {
+                await DisplayAlertAsync("Nothing to appeal", "There is no open decision to appeal for this review.", "OK");
+                return;
+            }
+            var text = await DisplayPromptAsync("Appeal the removal", $"The moderator wrote: {notice.Note}\n\nWhy should it go back up?",
+                "Send", "Cancel", maxLength: 2000);
+            if (string.IsNullOrWhiteSpace(text))
+                return;
+            await CloudSync.AppealAsync(notice.DisputeId, text);
+            await DisplayAlertAsync("Appeal sent", "A moderator will look again. This is the only appeal for this decision.", "OK");
+        }
+        catch (Exception)
+        {
+            await DisplayAlertAsync("Couldn't send your appeal", "Write at least a sentence, check your connection and try again.", "OK");
+        }
+    }
+
+    /// <summary>What a reader can do with someone else's review.</summary>
+    private View BuildReaderActions(TenantReview review)
+    {
+        var row = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap, JustifyContent = Microsoft.Maui.Layouts.FlexJustify.End };
+        if (CloudSync.IsEnabled)
+        {
+            row.Add(BuildReportAction(review));
+            row.Add(BuildDisputeAction(review));
+        }
+
+        var block = new Button { Text = "🚫  Block reviewer", Style = RatingUi.Style("Chip"), IsVisible = review.Id is not null };
+        block.Clicked += async (_, _) =>
+        {
+            if (!await DisplayAlertAsync("Block this reviewer?",
+                    "You won't see what they wrote about this building. The app can't block their other reviews without revealing which ones they wrote. The score still counts it.",
+                    "Block", "Cancel"))
+                return;
+            UserLists.SetHidden(review.Id!, true);
+            RenderDetails();
+        };
+        row.Add(block);
+        foreach (var child in row.Children.OfType<View>())
+            child.Margin = new Thickness(8, 0, 0, 6);
+        return row;
+    }
+
+    private View BuildDisputeAction(TenantReview review)
+    {
+        var dispute = new Button { Text = "⚖️  Dispute", Style = RatingUi.Style("Chip") };
+        dispute.Clicked += async (_, _) =>
+        {
+            const string Rented = "I rented here", Manage = "I own or manage this building", Neither = "Neither";
+            var who = await DisplayActionSheetAsync("How are you connected to this building?", "Cancel", null, Rented, Manage, Neither);
+            if (who is not (Rented or Manage or Neither))
+                return;
+            var reason = await DisplayPromptAsync("Dispute this review", "What is wrong with it? Only moderators see this.",
+                "Send", "Cancel", maxLength: 2000);
+            if (string.IsNullOrWhiteSpace(reason))
+                return;
+            if (reason.Trim().Length < 10)
+            {
+                await DisplayAlertAsync("A little more", "Explain it in a sentence or two.", "OK");
+                return;
+            }
+            try
+            {
+                await CloudSync.DisputeAsync(review, who == Rented ? "renter" : who == Manage ? "owner_or_manager" : "other", reason.Trim());
+                dispute.Text = "⚖️  Disputed";
+                dispute.IsEnabled = false;
+                await DisplayAlertAsync("Dispute received", "A moderator will decide. You can see the result on the About tab.", "OK");
+            }
+            catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Conflict)
+            {
+                await DisplayAlertAsync("Already disputed", "You've already disputed this review. See the About tab.", "OK");
+            }
+            catch (Exception)
+            {
+                await DisplayAlertAsync("Couldn't send your dispute", "Check your internet connection and try again.", "OK");
+            }
+        };
+        return dispute;
+    }
+
     private View BuildReportAction(TenantReview review)
     {
-        var report = new Button { Text = "🚩  Report", Style = RatingUi.Style("Chip"), HorizontalOptions = LayoutOptions.End };
+        var report = new Button { Text = "🚩  Report", Style = RatingUi.Style("Chip") };
         report.Clicked += async (_, _) =>
         {
             var reason = await DisplayActionSheetAsync("Why are you reporting this review?", "Cancel", null,

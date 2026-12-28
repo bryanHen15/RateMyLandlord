@@ -32,7 +32,10 @@ public record CloudReview(
     [property: JsonPropertyName("verification")] string? Verification,
     [property: JsonPropertyName("proof_type")] string? ProofType,
     [property: JsonPropertyName("created_month")] DateTime? CreatedMonth,
-    [property: JsonPropertyName("is_mine")] bool? IsMine)
+    [property: JsonPropertyName("is_mine")] bool? IsMine,
+    [property: JsonPropertyName("is_waiting")] bool? IsWaiting = null,
+    [property: JsonPropertyName("is_hidden")] bool? IsHidden = null,
+    [property: JsonPropertyName("reply")] string? Reply = null)
 {
     public static CloudReview From(string propertyKey, TenantReview r) => new(
         r.Id ?? throw new InvalidOperationException("Review has no id."),
@@ -47,8 +50,40 @@ public record CloudReview(
         Enum.TryParse<VerificationStatus>(Verification, out var v) ? v : VerificationStatus.None,
         ProofType, Tags, WouldRentAgain, Id,
         IsMine: IsMine == true,
-        Synced: true);
+        Synced: true,
+        IsWaiting: IsWaiting == true,
+        IsHidden: IsHidden == true,
+        Reply: Reply);
 }
+
+/// <summary>A dispute this person filed, or (from notices) a decision about one of their own reviews.</summary>
+public record Dispute(
+    [property: JsonPropertyName("id")] long Id,
+    [property: JsonPropertyName("review_id")] string ReviewId,
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("decision_note")] string? Note,
+    [property: JsonPropertyName("appeal")] string? Appeal)
+{
+    /// <summary>Only the person who filed can appeal, once, when the review was kept.</summary>
+    public bool CanAppeal => Status == "kept" && Appeal is null;
+
+    public string Summary => Status switch
+    {
+        "received" => "Received. A moderator will look at it.",
+        "removed" => "The review was removed.",
+        "kept" => "The review was kept.",
+        "appealed" => "Your appeal is waiting for a moderator.",
+        "appeal_removed" => "After the appeal, the review was removed.",
+        "appeal_kept" => "After the appeal, the review was kept.",
+        _ => Status
+    };
+}
+
+public record ReviewNotice(
+    [property: JsonPropertyName("dispute_id")] long DisputeId,
+    [property: JsonPropertyName("review_id")] string ReviewId,
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("note")] string? Note);
 
 /// <summary>
 /// Shares reviews between users through Supabase (PostgREST + anonymous auth). Every install signs in
@@ -86,10 +121,10 @@ public static class CloudSync
             var session = await EnsureSessionAsync();
             await UploadPendingAsync(session);
 
-            var properties = await GetAllAsync<CloudProperty>(session, "properties", "select=address_key,address,landlord&order=address_key.asc");
+            var properties = await GetAllAsync<CloudProperty>(session, "public_properties", "select=address_key,address,landlord&order=address_key.asc");
             var reviews = await GetAllAsync<CloudReview>(session, "public_reviews",
                 "select=id,property_key,maintenance,communication,habitability,lease_fairness,pros,cons," +
-                "tenancy_status,tags,would_rent_again,verification,proof_type,created_month,is_mine&order=id.asc");
+                "tenancy_status,tags,would_rent_again,verification,proof_type,created_month,is_mine,is_waiting,is_hidden,reply&order=id.asc");
 
             MainThread.BeginInvokeOnMainThread(() =>
             {
@@ -114,6 +149,7 @@ public static class CloudSync
         try
         {
             var session = await EnsureSessionAsync();
+            await RecordAcceptanceAsync(session);
             await UpsertAsync(session, property, review);
             MarkSynced(property, review);
         }
@@ -140,6 +176,80 @@ public static class CloudSync
         using var request = Request(HttpMethod.Post, "review_reports", session);
         request.Content = JsonContent.Create(new { review_id = review.Id, reason });
         (await Http.SendAsync(request)).EnsureSuccessStatusCode();
+    }
+
+    public static async Task DisputeAsync(TenantReview review, string role, string reason)
+    {
+        if (!IsEnabled || review.Id is null)
+            throw new InvalidOperationException("Disputes need shared reviews to be switched on.");
+        var session = await EnsureSessionAsync();
+        using var request = Request(HttpMethod.Post, "disputes", session);
+        request.Content = JsonContent.Create(new { review_id = review.Id, role, reason });
+        (await Http.SendAsync(request)).EnsureSuccessStatusCode();
+    }
+
+    public static async Task<List<Dispute>> MyDisputesAsync()
+    {
+        if (!IsEnabled) return [];
+        var session = await EnsureSessionAsync();
+        return await GetAllAsync<Dispute>(session, "disputes", "select=id,review_id,status,decision_note,appeal&order=id.desc");
+    }
+
+    /// <summary>Moderator decisions about this person's own reviews.</summary>
+    public static async Task<List<ReviewNotice>> MyNoticesAsync()
+    {
+        if (!IsEnabled) return [];
+        var session = await EnsureSessionAsync();
+        using var request = Request(HttpMethod.Post, "rpc/my_review_notices", session);
+        request.Content = JsonContent.Create(new { });
+        using var response = await Http.SendAsync(request);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<List<ReviewNotice>>() ?? [];
+    }
+
+    public static async Task AppealAsync(long disputeId, string text)
+    {
+        var session = await EnsureSessionAsync();
+        using var request = Request(HttpMethod.Post, "rpc/appeal_dispute", session);
+        request.Content = JsonContent.Create(new { p_dispute = disputeId, p_text = text });
+        (await Http.SendAsync(request)).EnsureSuccessStatusCode();
+    }
+
+    /// <summary>
+    /// Deletes the anonymous account and everything it posted from the shared database. Throws if that can't be
+    /// confirmed, so the app never says "deleted" while the reviews are still up.
+    /// </summary>
+    public static async Task DeleteAccountAsync(Action clearDevice)
+    {
+        if (!IsEnabled)
+        {
+            clearDevice();
+            return;
+        }
+        // Hold the gate until the device is cleared too, so a sync can't upload the reviews again in between.
+        await Gate.WaitAsync();
+        try
+        {
+            if (await SecureStorage.Default.GetAsync(RefreshTokenKey) is null)
+            {
+                clearDevice(); // never signed in, so nothing was ever shared
+                return;
+            }
+
+            // Never fall back to a new anonymous identity here: deleting that one would leave the old reviews.
+            var session = await EnsureSessionAsync(allowNewIdentity: false);
+            using var request = Request(HttpMethod.Post, "rpc/delete_my_account", session);
+            request.Content = JsonContent.Create(new { });
+            (await Http.SendAsync(request)).EnsureSuccessStatusCode();
+
+            foreach (var key in new[] { AccessTokenKey, RefreshTokenKey, UserIdKey, ExpiresKey })
+                SecureStorage.Default.Remove(key);
+            clearDevice();
+        }
+        finally
+        {
+            Gate.Release();
+        }
     }
 
     // ---------- merge (pure, unit-tested) ----------
@@ -192,8 +302,19 @@ public static class CloudSync
 
     private record Session(string AccessToken, string UserId);
 
+    /// <summary>The server takes a review only from someone who has accepted the rules.</summary>
+    private static async Task RecordAcceptanceAsync(Session session)
+    {
+        if (UserLists.AcceptedRules < 1) return;
+        using var req = Request(HttpMethod.Post, "rule_acceptances?on_conflict=user_id,version", session);
+        req.Headers.Add("Prefer", "resolution=ignore-duplicates,return=minimal");
+        req.Content = JsonContent.Create(new { version = UserLists.AcceptedRules });
+        (await Http.SendAsync(req)).EnsureSuccessStatusCode();
+    }
+
     private static async Task UploadPendingAsync(Session session)
     {
+        await RecordAcceptanceAsync(session);
         foreach (var property in PropertyStore.Properties.ToList())
             foreach (var review in property.Reviews.Where(r => r.IsMine && !r.Synced).ToList())
             {
@@ -265,7 +386,7 @@ public static class CloudSync
     }
 
     /// <summary>Anonymous sign-in once per install; tokens live in the platform's secure storage.</summary>
-    private static async Task<Session> EnsureSessionAsync()
+    private static async Task<Session> EnsureSessionAsync(bool allowNewIdentity = true)
     {
         var access = await SecureStorage.Default.GetAsync(AccessTokenKey);
         var refresh = await SecureStorage.Default.GetAsync(RefreshTokenKey);
@@ -282,7 +403,7 @@ public static class CloudSync
         req.Headers.Add("apikey", CloudConfig.SupabaseAnonKey);
 
         using var res = await Http.SendAsync(req);
-        if (!res.IsSuccessStatusCode && refresh is not null)
+        if (!res.IsSuccessStatusCode && refresh is not null && allowNewIdentity)
         {
             // Refresh token expired or revoked: start a new anonymous identity.
             SecureStorage.Default.Remove(RefreshTokenKey);

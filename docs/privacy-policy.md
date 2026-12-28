@@ -14,19 +14,26 @@ Building Rater helps renters look up buildings and management companies and shar
 
 **Proof-of-residence documents.** The app does not currently ask for any. If document checking is added later, this policy will be updated first.
 
-**Reports.** If you report a review, we store the reason and your anonymous ID.
+**Rules you accepted.** Which version of the review rules you agreed to, and when, with your anonymous ID.
+
+**Reports and disputes.** If you report a review, we store the reason and your anonymous ID. If you dispute one, we store how you're connected to the building, your explanation, any appeal and your anonymous ID. The person who wrote the review is told the outcome and the moderator's reason, not who disputed it or what they wrote.
+
+**Moderation record.** We keep what moderators did (which review, what, why and when). It does not say who wrote the review, and it stays after the review is deleted.
+
+New reviews are shown to other people 2 to 48 hours after you post them, with only the month as their date.
 
 We do not collect your location, contacts, photos, advertising identifiers or analytics, and we don't sell or share personal information with advertisers.
 
 ## Where it's stored
 
-- On your device: buildings and reviews you've viewed or written (`landlords.json` in the app's private folder).
-- When shared reviews are on: reviews, buildings, reports and your anonymous account ID are stored with our database provider, Supabase, in the region chosen for the project.
+- On your device: buildings and reviews you've viewed or written (`landlords.json` in the app's private folder), your saved and recent buildings, reviews you've blocked and the rules you accepted.
+- When shared reviews are on: reviews, buildings, reports, disputes, the moderation record and your anonymous account ID are stored with our database provider, Supabase, in the region chosen for the project.
 
 ## Your choices
 
 - Edit or delete any review you wrote from the building's page. Deleting removes it from the shared database.
-- Uninstalling the app removes local data. To delete your anonymous account and its reviews from the shared database, contact us below.
+- **About → Delete my data** removes your reviews, reports and anonymous account from the shared database and clears the app on your device. Disputes you filed about other people's reviews, and buildings you added, stay without your ID.
+- Uninstalling the app removes local data only, and your anonymous sign-in goes with it. Use Delete my data first.
 
 ## Children
 

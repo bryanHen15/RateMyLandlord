@@ -44,6 +44,21 @@ public static class PropertyStore
         Save();
     }
 
+    /// <summary>Takes the person's own reviews off this device, with any building that only they had reviewed.</summary>
+    public static void DeleteMyData()
+    {
+        RemoveMine(Properties);
+        Save();
+        Changed?.Invoke();
+    }
+
+    public static void RemoveMine(List<LandlordProperty> properties)
+    {
+        foreach (var property in properties)
+            property.Reviews.RemoveAll(r => r.IsMine);
+        properties.RemoveAll(p => p.Reviews.Count == 0);
+    }
+
     /// <summary>Same review, even if a sync has since swapped in a fresh copy of it.</summary>
     private static bool SameReview(TenantReview a, TenantReview b) =>
         ReferenceEquals(a, b) || (a.Id is not null && a.Id == b.Id);
@@ -201,7 +216,11 @@ public record TenantReview(
     bool? WouldRentAgain = null,
     string? Id = null,
     bool IsMine = true,
-    bool Synced = false)
+    bool Synced = false,
+    // Set by the shared database: not public yet, taken down by a moderator, and the company's answer.
+    bool IsWaiting = false,
+    bool IsHidden = false,
+    string? Reply = null)
 {
     [JsonIgnore]
     public double OverallScore => (Maintenance + Communication + Habitability + LeaseFairness) / 4.0;

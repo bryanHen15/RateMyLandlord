@@ -241,6 +241,12 @@ public partial class AddReviewPage : ContentPage
             return;
         }
 
+        if (ReviewRules.Problem($"{PropertyStore.BuildingAddress(address)}\n{landlord}") is { } problem)
+        {
+            await DisplayAlertAsync("One thing to change", ReviewRules.Message(problem), "OK");
+            return;
+        }
+
         var added = PropertyStore.AddProperty(landlord, address);
 
         AddressEntry.Text = string.Empty;
@@ -290,6 +296,19 @@ public partial class AddReviewPage : ContentPage
         {
             await DisplayAlertAsync("What did you upload?", "Pick the document type (lease, utility bill...) so we know what to check.", "OK");
             return;
+        }
+
+        if (ReviewRules.Problem($"{ProsEntry.Text}\n{ConsEntry.Text}") is { } textProblem)
+        {
+            await DisplayAlertAsync("One thing to change", ReviewRules.Message(textProblem), "OK");
+            return;
+        }
+
+        if (UserLists.AcceptedRules < ReviewRules.Version)
+        {
+            if (!await DisplayAlertAsync("Before you post", ReviewRules.Summary, "I agree", "Cancel"))
+                return;
+            UserLists.AcceptedRules = ReviewRules.Version;
         }
 
         // Editing keeps the review's existing verification unless a new document is uploaded.
@@ -352,7 +371,9 @@ public partial class AddReviewPage : ContentPage
         await DisplayAlertAsync("Thanks! 🎉",
             verification == VerificationStatus.Pending
                 ? "Your review is posted. It will get the ✓ Verified tenant badge once your document has been checked."
-                : "Your review has been posted.",
+                : CloudSync.IsEnabled
+                    ? "Your review is saved. Other people will see it within 2 days: the delay keeps reviewers from being traced."
+                    : "Your review has been posted.",
             "OK");
 
         if (_preselected is not null)

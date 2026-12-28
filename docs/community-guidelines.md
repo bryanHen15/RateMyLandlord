@@ -13,4 +13,19 @@ Reviews help other renters decide where to live, so they need to be honest and f
 - Post reviews for a building you didn't rent, more than one review per building, or reviews written by or for the landlord.
 - Advertise or post spam.
 
-Anyone can report a review. Moderators may hide reviews that break these rules. Public records shown in the app come from New York City agencies and the State of New Jersey. City records show what was reported or filed, not whether a landlord is at fault.
+## How posting works
+
+- You agree to these rules once, before your first review.
+- The app refuses email addresses, phone numbers, links, apartment numbers and threats. It can't catch everything, so leaving people out is still up to you.
+- With shared reviews on, others see a new review after 2 to 48 hours. You see it straight away. The delay makes it harder to work out who wrote it.
+- You can post up to 5 new reviews a day.
+- Editing a review that has a verified badge removes the badge.
+
+## If a review is wrong
+
+- **Report** it if it breaks these rules.
+- **Dispute** it if you think it is false. A moderator keeps or removes it and writes why. Whoever loses can appeal once. The writer is never told who disputed it.
+- A management company can answer a review. A moderator posts the reply after checking who sent it.
+- **Block reviewer** hides what that person wrote about that building, for you only. It can't hide their other reviews without showing which ones they wrote.
+
+Public records shown in the app come from New York City agencies and the State of New Jersey. City records show what was reported or filed, not whether a landlord is at fault.

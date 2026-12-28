@@ -7,6 +7,8 @@ public class AboutPage : ContentPage
     private const string PrivacyUrl = "https://github.com/bryanHen15/RateMyLandlord/blob/main/docs/privacy-policy.md";
     private const string GuidelinesUrl = "https://github.com/bryanHen15/RateMyLandlord/blob/main/docs/community-guidelines.md";
 
+    private readonly VerticalStackLayout _disputes = [];
+
     public AboutPage()
     {
         Title = "About";
@@ -36,10 +38,9 @@ public class AboutPage : ContentPage
             "Records show what was reported or filed, not whether a landlord is at fault.\n\n" +
             "New Jersey: addresses statewide, plus property type, year built and number of homes where the state has them, from the " +
             "NJ Office of Information Technology, Office of GIS. The state removes owner names from this data, and it doesn't include violations."));
-        body.Add(Section("🤝  Review rules",
-            "Review only places you've rented, describe your own experience, and leave out names, phone numbers and other personal details. " +
-            "One review per building. Reviews that break the rules can be reported and removed.",
-            ("Read the community guidelines", GuidelinesUrl)));
+        body.Add(Section("🤝  Review rules", ReviewRules.Summary, ("Read the community guidelines", GuidelinesUrl)));
+        if (CloudSync.IsEnabled)
+            body.Add(_disputes);
         body.Add(Section("🔒  Privacy",
             CloudSync.IsEnabled
                 ? "Reviews are published without your name. The app uses an anonymous ID so you can edit or delete your own reviews, " +
@@ -47,12 +48,98 @@ public class AboutPage : ContentPage
                 : "Reviews are saved only on this device and published without your name. " +
                   "Addresses you look up are sent to New York City's and New Jersey's public data services.",
             ("Read the privacy policy", PrivacyUrl)));
+        body.Add(DeleteSection());
         body.Add(RatingUi.Muted($"Version {AppInfo.Current.VersionString} ({AppInfo.Current.BuildString})", 12));
 
         var page = new VerticalStackLayout { Spacing = 0 };
         page.Add(hero);
         page.Add(body);
         Content = new ScrollView { Content = page };
+    }
+
+    protected override async void OnAppearing()
+    {
+        base.OnAppearing();
+        await ShowDisputesAsync();
+    }
+
+    /// <summary>Disputes this person filed, with the decision and the one appeal.</summary>
+    private async Task ShowDisputesAsync()
+    {
+        if (!CloudSync.IsEnabled) return;
+        List<Dispute> disputes;
+        try { disputes = await CloudSync.MyDisputesAsync(); }
+        catch (Exception) { return; } // offline: show nothing rather than an old answer
+
+        _disputes.Clear();
+        if (disputes.Count == 0) return;
+        var stack = new VerticalStackLayout { Spacing = 10 };
+        stack.Add(new Label { Text = "⚖️  Your disputes", Style = RatingUi.Style("SectionTitle") });
+        foreach (var dispute in disputes)
+        {
+            stack.Add(new Label { Text = dispute.Summary, FontSize = 15 });
+            if (!string.IsNullOrWhiteSpace(dispute.Note))
+                stack.Add(RatingUi.Muted($"Moderator: {dispute.Note}", 13));
+            if (!dispute.CanAppeal) continue;
+            var appeal = new Button { Text = "Appeal", Style = RatingUi.Style("SecondaryButton"), HorizontalOptions = LayoutOptions.Start };
+            appeal.Clicked += async (_, _) =>
+            {
+                var text = await DisplayPromptAsync("Appeal the decision", "Why should the review be removed? You can appeal once.",
+                    "Send", "Cancel", maxLength: 2000);
+                if (string.IsNullOrWhiteSpace(text)) return;
+                try
+                {
+                    await CloudSync.AppealAsync(dispute.Id, text);
+                    await ShowDisputesAsync();
+                }
+                catch (Exception)
+                {
+                    await DisplayAlertAsync("Couldn't send your appeal", "Write at least a sentence, check your connection and try again.", "OK");
+                }
+            };
+            stack.Add(appeal);
+        }
+        _disputes.Add(RatingUi.Card(stack));
+    }
+
+    private View DeleteSection()
+    {
+        var stack = new VerticalStackLayout { Spacing = 8 };
+        stack.Add(new Label { Text = "🗑  Delete my data", Style = RatingUi.Style("SectionTitle") });
+        stack.Add(new Label
+        {
+            Text = CloudSync.IsEnabled
+                ? "Deletes your reviews for everyone, your anonymous account, and what the app keeps about you on this device."
+                : "Deletes your reviews, saved buildings and history from this device.",
+            FontSize = 15
+        });
+        var delete = new Button { Text = "Delete my data", Style = RatingUi.Style("SecondaryButton"), HorizontalOptions = LayoutOptions.Start };
+        delete.Clicked += async (_, _) =>
+        {
+            if (!await DisplayAlertAsync("Delete your data?", "Your reviews and saved buildings will be gone. This can't be undone.", "Delete", "Cancel"))
+                return;
+            delete.IsEnabled = false;
+            try
+            {
+                await CloudSync.DeleteAccountAsync(() =>
+                {
+                    PropertyStore.DeleteMyData();
+                    UserLists.ClearAll();
+                });
+                await DisplayAlertAsync("Deleted", "Your data has been deleted.", "OK");
+                await ShowDisputesAsync();
+            }
+            catch (Exception)
+            {
+                await DisplayAlertAsync("Nothing was deleted", "The server couldn't confirm it. Check your internet connection and try again.", "OK");
+            }
+            finally
+            {
+                delete.IsEnabled = true;
+            }
+        };
+        stack.Add(delete);
+        return RatingUi.Card(stack);
     }
 
     /// <summary>System / Light / Dark. Text size follows the device's own accessibility setting.</summary>

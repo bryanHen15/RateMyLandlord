@@ -14,7 +14,10 @@ A .NET MAUI app where renters rate landlords and buildings, backed by live NYC p
 - **New Jersey addresses**: statewide address matching, with property type, year built and number of homes where the state has them. Typing a street without a town offers matching NJ addresses. The state removes owner names from this data, so the renter enters the landlord when writing a review, and there is no violations data.
 - **Landlord pages**: combined tenant ratings across a company's properties plus its NYC portfolio from HPD registrations (buildings, open violations, portfolio health, borough filter).
 - **Reviews**: star ratings, current/former tenant, "would you rent here again?", quick tags ("Pests", "Deposit returned"…), pros and cons. Property pages show the "would rent again" share and the most-mentioned tags. Reviews can be edited or deleted.
-- **Report** someone else's review for moderation (when shared reviews are on). One review per person per building.
+- **Review rules** are accepted before the first post. Email addresses, phone numbers, links, apartment numbers and threats are refused, by the app and again by the server.
+- **Report**, **dispute** (with one appeal) and company replies when shared reviews are on; **block** a reviewer's review either way. One review per person per building.
+- **Publishing delay**: with shared reviews on, others see a new review after 2 to 48 hours.
+- **Delete my data** (About tab) removes the person's reviews and anonymous account.
 - **Saved** tab: tap "♡ Save" on any building to keep a shortlist while apartment hunting; recently viewed buildings appear there and as "Jump back in" chips on the Search tab.
 - **About** tab: appearance (light by default, dark, or match system), how scores work, data sources, review rules and privacy.
 - **Look**: clean light design with a blue accent (#2563EB): soft tinted page headers with dark text, white cards, and a slate (not black) dark mode. The window has its own title bar so it matches the app's theme on Windows and Mac.
@@ -50,7 +53,15 @@ Off by default: with no settings the app keeps reviews on the device only. To sw
 3. Authentication → Providers → turn on **Anonymous sign-ins**.
 4. Copy the project URL and the **anon public** key into `RateMyLandlord.Maui/CloudConfig.cs`. Never put the `service_role` key in the app.
 
-Each install signs in anonymously, so people can edit and delete only their own reviews and report other people's. Moderate from the Supabase dashboard: reports are in `review_reports`; set a review's `status` to `hidden` to take it down, or its `verification` to `Verified` / `Rejected`.
+Each install signs in anonymously, so people can edit and delete only their own reviews, and report or dispute other people's. Moderate from the Supabase SQL editor (every action is logged with your reason):
+
+```sql
+select * from moderation_queue();                          -- reports, disputes and appeals
+select moderate_review('<review id>', 'hide', 'why');      -- or restore, verify, reject
+select decide_dispute(<number>, true, 'why');              -- true removes the review
+select post_reply('<review id>', 'their words', 'how you checked who sent it');
+insert into blocked_terms values ('<word to refuse>');
+```
 
 ## Project layout
 
@@ -68,6 +79,7 @@ RateMyLandlord.Maui/
   Verification.cs         Verified-tenant prototype
   ShareText.cs            Text for the share sheet
   CloudConfig.cs, CloudSync.cs   Shared reviews via Supabase (off until configured)
+  ReviewRules.cs          Rules text and the check on what people type
   AboutPage.cs            About tab
 supabase/schema.sql       Database tables and security rules for shared reviews
 docs/                     Privacy policy and community guidelines (drafts)
@@ -84,6 +96,13 @@ dotnet test RateMyLandlord.Tests
 ```
 
 The test project compiles the app's non-UI files directly, so it runs on Windows, Mac or Linux with only the .NET 10 SDK.
+
+Two more checks need Postgres (and Docker for the second). GitHub Actions runs all of them on every push.
+
+```bash
+supabase/tests/run.sh   # who can read and change what in the database
+supabase/e2e/run.sh     # the app's sync code against a real server, with only the sign-in faked
+```
 
 ## Running it
 

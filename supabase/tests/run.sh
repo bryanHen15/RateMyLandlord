@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Runs the privacy checks in a throwaway database. Needs psql and a local Postgres (PG* variables select it).
+# Runs the database checks (*_test.sql), each in a throwaway database. Needs psql and a local Postgres (PG* variables select it).
 set -euo pipefail
 cd "$(dirname "$0")"
-db="rml_privacy_test_$$"
+for test in *_test.sql; do
+db="rml_test_$$"
 createdb "$db"
 trap 'dropdb "$db"' EXIT
 psql -q -v ON_ERROR_STOP=1 "$db" <<'SQL'
@@ -19,4 +20,8 @@ grant usage on schema auth, public to anon, authenticated;
 alter default privileges in schema public grant all on tables to anon, authenticated;
 SQL
 psql -q -v ON_ERROR_STOP=1 "$db" < ../schema.sql 2>&1 | { grep -v NOTICE || true; }
-psql -qtA "$db" < privacy_test.sql
+psql -q -v ON_ERROR_STOP=1 "$db" < ../schema.sql 2>&1 | { grep -v NOTICE || true; }   # running it again must work
+psql -qtA -v ON_ERROR_STOP=1 "$db" < "$test"
+dropdb "$db"
+trap - EXIT
+done
