@@ -241,6 +241,14 @@ public static class RatingUi
         return grid;
     }
 
+    /// <summary>A chip that is on looks different; screen readers have to be told as well.</summary>
+    public static Button SetChip(this Button chip, bool selected)
+    {
+        chip.Style = Style(selected ? "ChipSelected" : "Chip");
+        SemanticProperties.SetDescription(chip, StripEmoji(chip.Text ?? "") + (selected ? ", selected" : ""));
+        return chip;
+    }
+
     /// <summary>Drops leading emoji/icons from a caption so screen readers don't announce them.</summary>
     public static string StripEmoji(string text) =>
         new string(text.SkipWhile(c => !char.IsLetterOrDigit(c)).ToArray()).Trim();

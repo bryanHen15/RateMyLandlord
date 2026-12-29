@@ -224,9 +224,8 @@ public class AboutPage : ContentPage
             var chip = new Button
             {
                 Text = text,
-                Style = RatingUi.Style(selected ? "ChipSelected" : "Chip"),
                 Margin = new Thickness(0, 0, 8, 8)
-            };
+            }.SetChip(selected);
             SemanticProperties.SetDescription(chip, $"{RatingUi.StripEmoji(text)} theme{(selected ? ", selected" : "")}");
             chip.Clicked += async (_, _) =>
             {

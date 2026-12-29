@@ -206,7 +206,7 @@ public partial class PropertyDetailPage : ContentPage
                      (RecordScope.Building, "🏢  Just this building")
                  })
         {
-            var chip = new Button { Text = text, Style = RatingUi.Style(scope == report.Scope ? "ChipSelected" : "Chip") };
+            var chip = new Button { Text = text }.SetChip(scope == report.Scope);
             chip.Clicked += async (_, _) =>
             {
                 if (_scope == scope) return;
@@ -569,7 +569,7 @@ public partial class PropertyDetailPage : ContentPage
         if (verifiedCount == 0)
             _verifiedOnly = false;
         VerifiedOnlyButton.IsVisible = verifiedCount > 0;
-        VerifiedOnlyButton.Style = RatingUi.Style(_verifiedOnly ? "ChipSelected" : "Chip");
+        VerifiedOnlyButton.SetChip(_verifiedOnly);
 
         if (_property.Reviews.Count == 0)
         {

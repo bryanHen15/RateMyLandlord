@@ -104,7 +104,7 @@ public partial class MainPage : ContentPage
     private void RenderProperties()
     {
         for (int i = 0; i < _sortButtons.Count; i++)
-            _sortButtons[i].Style = RatingUi.Style(i == _sortIndex ? "ChipSelected" : "Chip");
+            _sortButtons[i].SetChip(i == _sortIndex);
 
         var query = SearchEntry.Text?.Trim() ?? "";
         ClearButton.IsVisible = query.Length > 0;

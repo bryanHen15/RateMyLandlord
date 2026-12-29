@@ -344,9 +344,8 @@ public partial class LandlordPage : ContentPage
             var chip = new Button
             {
                 Text = $"{(isSelected ? "✓" : "+")}  {s.DisplayName}{count}",
-                Style = RatingUi.Style(isSelected ? "ChipSelected" : "Chip"),
                 Margin = new Thickness(0, 0, 8, 8)
-            };
+            }.SetChip(isSelected);
             chip.Clicked += async (_, _) =>
             {
                 if (!_selectedNames.Remove(s.Name))
@@ -387,9 +386,8 @@ public partial class LandlordPage : ContentPage
         var chip = new Button
         {
             Text = text,
-            Style = RatingUi.Style(_boroughFilter == borough ? "ChipSelected" : "Chip"),
             Margin = new Thickness(0, 0, 8, 8)
-        };
+        }.SetChip(_boroughFilter == borough);
         chip.Clicked += (_, _) =>
         {
             _boroughFilter = borough;
