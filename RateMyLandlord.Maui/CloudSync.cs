@@ -468,15 +468,23 @@ public static class CloudSync
         foreach (var property in local)
             property.Reviews.RemoveAll(r => r.Synced && r.Id is not null && !remoteIds.Contains(r.Id));
 
+        // Where each review already sits, looked up once: searching every building for every review froze the app.
+        var holders = new Dictionary<string, LandlordProperty>();
+        foreach (var p in local)
+            foreach (var r in p.Reviews)
+                if (r.Id is not null)
+                    holders.TryAdd(r.Id, p);
+
         foreach (var cr in incoming)
         {
-            var property = local.FirstOrDefault(p => p.Reviews.Any(r => r.Id == cr.Id))
+            var property = holders.GetValueOrDefault(cr.Id)
                            ?? serverKeys.GetValueOrDefault(cr.PropertyKey)
                            ?? byKey.GetValueOrDefault(cr.PropertyKey);
             if (property is null)
                 continue;
             var index = property.Reviews.FindIndex(r => r.Id == cr.Id);
             var review = cr.ToReview();
+            holders.TryAdd(cr.Id, property);
             if (index < 0)
                 property.Reviews.Add(review);
             else if (property.Reviews[index].Synced)

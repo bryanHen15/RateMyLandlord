@@ -178,6 +178,22 @@ public static class PropertyStore
     /// </summary>
     public static string AddressKey(string address)
     {
+        // Syncing and searching ask for the same few thousand addresses again and again.
+        if (KeyCache.Keys.TryGetValue(address, out var known))
+            return known;
+        if (KeyCache.Keys.Count >= 20_000)
+            KeyCache.Keys.Clear();
+        return KeyCache.Keys[address] = ComputeAddressKey(address);
+    }
+
+    // Its own class: touching a field of PropertyStore itself would also load the store from disk.
+    private static class KeyCache
+    {
+        public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Keys = new(StringComparer.Ordinal);
+    }
+
+    private static string ComputeAddressKey(string address)
+    {
         var building = BuildingAddress(address);
         var key = SpellOut(building);
         key = Trim(key, @" (usa|united states)$");
