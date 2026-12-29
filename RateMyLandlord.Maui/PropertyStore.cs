@@ -107,6 +107,10 @@ public static class PropertyStore
                 p.LandlordOrManager.Contains(q, StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>A building number followed by a street, e.g. "1520 Sedgwick" or "89-14 Parsons Blvd".</summary>
+    public static bool LooksLikeAddress(string? text) =>
+        System.Text.RegularExpressions.Regex.IsMatch(text ?? "", @"^\s*\d+(-\d+)?[A-Za-z]?\s+\S{2,}");
+
     /// <summary>"Ave" finds "Avenue" and the other way round: city records spell the street type out.</summary>
     internal static bool AddressMatches(string address, string query)
     {

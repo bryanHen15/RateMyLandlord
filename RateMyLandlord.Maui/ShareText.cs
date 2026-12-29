@@ -10,8 +10,7 @@ public static class ShareText
     {
         var sb = new StringBuilder();
         sb.AppendLine($"🏠 {property.PropertyAddress}");
-        if (!string.IsNullOrWhiteSpace(property.LandlordOrManager) && property.LandlordOrManager != NjPublicRecords.UnknownLandlord
-            && property.LandlordOrManager != BuildingRegistration.PrivateIndividual)
+        if (!PropertyStore.IsPlaceholderLandlord(property.LandlordOrManager))
             sb.AppendLine($"Managed by {property.LandlordOrManager}");
 
         var summary = property.GetSummary();

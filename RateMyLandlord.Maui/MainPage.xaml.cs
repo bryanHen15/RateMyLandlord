@@ -5,6 +5,8 @@ public partial class MainPage : ContentPage
     private static readonly string[] SortOptions = ["Top rated", "Lowest rated", "Most reviewed", "A–Z"];
     private readonly List<Button> _sortButtons = [];
     private int _sortIndex;
+    /// <summary>Set while a "Check public records" button is on screen, so Return can press it.</summary>
+    private Func<Task>? _checkRecords;
 
     public MainPage()
     {
@@ -65,6 +67,18 @@ public partial class MainPage : ContentPage
 
     private void OnClearSearchClicked(object? sender, EventArgs e) => SearchEntry.Text = string.Empty;
 
+    /// <summary>Return opens the building typed in full, or checks public records for a new address.</summary>
+    private async void OnSearchCompleted(object? sender, EventArgs e)
+    {
+        var query = SearchEntry.Text?.Trim() ?? "";
+        if (query.Length == 0)
+            return;
+        if (PropertyStore.FindByAddress(query) is { } property)
+            await Navigation.PushAsync(new PropertyDetailPage(property));
+        else if (_checkRecords is { } check)
+            await check();
+    }
+
     private IEnumerable<LandlordProperty> ApplySort(IEnumerable<LandlordProperty> items) => _sortIndex switch
     {
         // Properties without a score always sink to the bottom when sorting by rating.
@@ -83,7 +97,9 @@ public partial class MainPage : ContentPage
         ClearButton.IsVisible = query.Length > 0;
         RenderRecent();
 
+        _checkRecords = null;
         var all = PropertyStore.Properties;
+        StatsLabel.IsVisible = all.Count > 0;
         StatsLabel.Text = $"{all.Count} propert{(all.Count == 1 ? "y" : "ies")}  •  " +
                           $"{RatingUi.Plural(all.Sum(p => p.Reviews.Count), "review")} from renters";
 
@@ -91,6 +107,8 @@ public partial class MainPage : ContentPage
         ResultCountLabel.Text = query.Length == 0
             ? "All properties"
             : $"{matches.Count} result{(matches.Count == 1 ? "" : "s")} for “{query}”";
+        ResultCountLabel.IsVisible = query.Length > 0 || all.Count > 0;
+        SortChips.IsVisible = matches.Count > 1;
 
         ResultsContainer.Children.Clear();
 
@@ -122,6 +140,25 @@ public partial class MainPage : ContentPage
 
         foreach (var prop in matches)
             ResultsContainer.Add(PropertyCards.Build(prop, Navigation));
+
+        // "15 Main St" also matches "115 Main St": a partial match must not hide the lookup for the address typed.
+        if (PropertyStore.LooksLikeAddress(query) && PropertyStore.FindByAddress(query) is null)
+            ResultsContainer.Add(BuildOtherAddressCard(query));
+    }
+
+    private View BuildOtherAddressCard(string query)
+    {
+        var status = new HorizontalStackLayout { Spacing = 10, IsVisible = false };
+        var button = new Button { Text = "🏛️  Check public records", Style = RatingUi.Style("SecondaryButton"), HorizontalOptions = LayoutOptions.Start };
+        _checkRecords = () => LookUpPublicRecordsAsync(query, button, status);
+        button.Clicked += async (_, _) => await LookUpPublicRecordsAsync(query, button, status);
+
+        var stack = new VerticalStackLayout { Spacing = 8 };
+        stack.Add(new Label { Text = "Not the building you meant?", FontSize = 15, FontFamily = "OpenSansSemibold" });
+        stack.Add(RatingUi.Muted($"Check public records for “{query}”. Add the borough or town for the best match."));
+        stack.Add(button);
+        stack.Add(status);
+        return RatingUi.Card(stack);
     }
 
     /// <summary>
@@ -130,6 +167,12 @@ public partial class MainPage : ContentPage
     /// </summary>
     private View BuildNoMatchesCard(string query)
     {
+        // First run: nothing has been searched yet, so say what to do instead of "nothing matches".
+        if (query.Length == 0)
+            return RatingUi.EmptyState("🏠", "Look up your building",
+                "Type a street address above, like \"1520 Sedgwick Ave, Bronx\" or \"115 Bloomfield St, Hoboken, NJ\", " +
+                "to see its public records and any reviews.");
+
         var looksLikeAddress = query.Length > 0 && char.IsDigit(query[0]);
 
         var stack = new VerticalStackLayout { Spacing = 10, Padding = new Thickness(10, 20) };
@@ -160,6 +203,7 @@ public partial class MainPage : ContentPage
         if (looksLikeAddress)
         {
             var lookup = new Button { Text = "🏛️  Check public records", Style = RatingUi.Style("PrimaryButton") };
+            _checkRecords = () => LookUpPublicRecordsAsync(query, buttons, status);
             lookup.Clicked += async (_, _) => await LookUpPublicRecordsAsync(query, buttons, status);
             buttons.Add(lookup);
         }
@@ -190,6 +234,7 @@ public partial class MainPage : ContentPage
 
     private async Task LookUpPublicRecordsAsync(string query, View buttons, HorizontalStackLayout status)
     {
+        if (!buttons.IsVisible) return; // already looking
         buttons.IsVisible = false;
         status.Children.Clear();
         status.Add(new ActivityIndicator { IsRunning = true, WidthRequest = 22, HeightRequest = 22, Color = RatingUi.Brand });

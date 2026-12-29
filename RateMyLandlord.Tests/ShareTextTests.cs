@@ -46,4 +46,8 @@ public class ShareTextTests
         var text = ShareText.ForBuilding(new LandlordProperty("Acme", "1 Main St"), null);
         Assert.Contains("No tenant reviews yet.", text);
     }
+
+    [Fact]
+    public void Never_names_a_placeholder_as_the_manager() =>
+        Assert.DoesNotContain("Managed by", ShareText.ForBuilding(new LandlordProperty("Landlord not registered", "1 Main St"), null));
 }

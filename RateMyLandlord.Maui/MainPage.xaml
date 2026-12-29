@@ -37,6 +37,7 @@
                                    Placeholder="Search by address or landlord..."
                                    SemanticProperties.Description="Search by address or landlord"
                                    ReturnType="Search"
+                                   Completed="OnSearchCompleted"
                                    TextChanged="OnSearchTextChanged" />
                             <Button x:Name="ClearButton"
                                     Grid.Column="2"
