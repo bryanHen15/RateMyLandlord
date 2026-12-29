@@ -125,7 +125,7 @@ public static class PropertyStore
 
     /// <summary>One spelling for street types, "W 42nd" style directions and numbered streets.</summary>
     // A switch, not a static table: touching a static field would run PropertyStore's device-only setup in tests.
-    private static string SpellOut(string text)
+    internal static string SpellOut(string text)
     {
         var words = Normalize(text).Split(' ');
         for (var i = 0; i < words.Length; i++)

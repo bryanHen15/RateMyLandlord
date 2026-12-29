@@ -200,28 +200,128 @@ public static class NycPublicRecords
         if (houseNumber is null)
             return null; // need a street number to identify a single building
 
-        using var doc = await GetJsonAsync($"{GeoSearchUrl}?size=1&text={Uri.EscapeDataString(cleaned)}");
-        if (!doc.RootElement.TryGetProperty("features", out var features) || features.GetArrayLength() == 0)
+        using var doc = await GetJsonAsync($"{GeoSearchUrl}?size=10&text={Uri.EscapeDataString(cleaned)}");
+        return PickBuilding(cleaned, doc.RootElement);
+    }
+
+    /// <summary>
+    /// GeoSearch answers with the nearest thing it has, even for a street or town that isn't in New York City. Only a
+    /// result with the same house number, street and (if typed) borough or neighborhood is the building meant, so a
+    /// violation record is never shown on somebody else's building. When two different places fit, neither is picked.
+    /// </summary>
+    internal static BuildingMatch? PickBuilding(string typed, JsonElement answer)
+    {
+        var houseNumber = LeadingHouseNumber(typed);
+        if (houseNumber is null || !answer.TryGetProperty("features", out var features))
             return null;
 
-        var props = features[0].GetProperty("properties");
-        if (!props.TryGetProperty("addendum", out var addendum) || !addendum.TryGetProperty("pad", out var pad))
+        var found = new List<(BuildingMatch Match, string Street, bool Exact)>();
+        foreach (var feature in features.EnumerateArray())
+        {
+            var props = feature.GetProperty("properties");
+            if (!props.TryGetProperty("addendum", out var addendum) || !addendum.TryGetProperty("pad", out var pad))
+                continue;
+
+            string Text(JsonElement from, string name) =>
+                from.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
+            var bbl = Text(pad, "bbl");
+            var bin = Text(pad, "bin");
+            var borough = Text(props, "borough");
+            var street = Text(props, "street");
+            if (!IsDigits(bbl, 10) || !IsDigits(bin, 7) || NormalizeNumber(Text(props, "housenumber")) != NormalizeNumber(houseNumber))
+                continue;
+            if (CompareAddress(typed[(typed.IndexOf(houseNumber, StringComparison.Ordinal) + houseNumber.Length)..],
+                    street, borough, Text(props, "neighbourhood"), Text(props, "postalcode")) is not { } exact)
+                continue;
+
+            var name = Text(props, "name") is { Length: > 0 } n ? n : typed;
+            var label = Text(props, "label") is { Length: > 0 } l ? l : name;
+            var pretty = $"{ToTitle(name)}, {borough}".TrimEnd(',', ' ');
+            found.Add((new BuildingMatch(label.Replace(", USA", ""), pretty, borough, bbl, bin), street, exact));
+        }
+
+        if (found.Any(f => f.Exact))
+            found.RemoveAll(f => !f.Exact);
+        // The city lists one street under several spellings ("ST MARKS PLACE", "SAINT MARK'S PLACE").
+        return found.Select(f => (f.Match.Borough, string.Join(' ', StreetWords(f.Street)))).Distinct().Count() == 1 ? found[0].Match : null;
+    }
+
+    private static readonly string[] Boroughs = ["staten island", "manhattan", "brooklyn", "queens", "bronx"];
+
+    /// <summary>
+    /// Whether what was typed after the house number names this street and place. Null if it doesn't; otherwise
+    /// true when the street was typed in full.
+    /// </summary>
+    private static bool? CompareAddress(string afterNumber, string street, string borough, string neighbourhood, string zip)
+    {
+        var parts = afterNumber.TrimStart(' ', ',').Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0)
             return null;
+        var typed = StreetWords(parts[0]);
+        var place = PropertyStore.Normalize(string.Join(' ', parts.Skip(1)));
 
-        var bbl = pad.GetProperty("bbl").GetString() ?? "";
-        var bin = pad.GetProperty("bin").GetString() ?? "";
-        var matchedNumber = props.TryGetProperty("housenumber", out var hn) ? hn.GetString() : null;
+        // Without commas the town is on the end of the street: take it off.
+        var names = Boroughs.Append(PropertyStore.Normalize(neighbourhood)).Where(x => x.Length > 0).ToList();
+        for (var peeled = true; peeled && typed.Count > 1;)
+        {
+            peeled = false;
+            var joined = string.Join(' ', typed);
+            foreach (var end in names.Concat(["usa", "ny", "new york"]).Append(typed[^1].Length == 5 && typed[^1].All(char.IsDigit) ? typed[^1] : "usa"))
+            {
+                if (!joined.EndsWith(" " + end, StringComparison.Ordinal))
+                    continue;
+                typed.RemoveRange(typed.Count - end.Split(' ').Length, end.Split(' ').Length);
+                place = $"{end} {place}".Trim();
+                peeled = true;
+                break;
+            }
+        }
 
-        // GeoSearch falls back to "nearest thing on that street" for unknown addresses. Only accept
-        // a result for the same house number, so we never show another building's records.
-        if (!IsDigits(bbl, 10) || !IsDigits(bin, 7) || NormalizeNumber(matchedNumber) != NormalizeNumber(houseNumber))
+        var actual = StreetWords(street);
+        bool StartsWith(List<string> longer, List<string> shorter) =>
+            shorter.Count > 0 && shorter.Count <= longer.Count && shorter.Select((w, i) => SameWord(w, longer[i])).All(x => x);
+        var exact = typed.Count == actual.Count && StartsWith(typed, actual);
+        // "Sedgwick" for "Sedgwick Avenue", or "42nd Street" for "West 42 Street".
+        var direction = actual.Count > 1 && actual[0] is "north" or "south" or "east" or "west";
+        if (!exact && !StartsWith(actual, typed) && !(direction && typed.SequenceEqual(actual.Skip(1))))
             return null;
+        return InPlace(place, borough, neighbourhood, zip) ? exact : null;
+    }
 
-        var name = props.GetProperty("name").GetString() ?? cleaned;
-        var borough = props.TryGetProperty("borough", out var b) ? b.GetString() ?? "" : "";
-        var label = props.TryGetProperty("label", out var l) ? l.GetString() ?? name : name;
-        var prettyAddress = $"{ToTitle(name)}, {borough}".TrimEnd(',', ' ');
-        return new BuildingMatch(label.Replace(", USA", ""), prettyAddress, borough, bbl, bin);
+    private static List<string> StreetWords(string street) =>
+        // The leading 0 stands in for the house number, so "42nd" at the start of the street is read as "42".
+        PropertyStore.SpellOut("0 " + street.Replace("'", "").Replace("’", "")).Split(' ', StringSplitOptions.RemoveEmptyEntries).Skip(1).Select(w => w switch
+        {
+            "saint" => "street", // "St" was spelled out as "street" on both sides
+            "first" => "1", "second" => "2", "third" => "3", "fourth" => "4", "fifth" => "5", "sixth" => "6",
+            "seventh" => "7", "eighth" => "8", "ninth" => "9", "tenth" => "10", "eleventh" => "11", "twelfth" => "12",
+            _ => w
+        }).ToList();
+
+    /// <summary>Equal, or one letter added or dropped in a long name ("Sedgewick"). A changed letter is another street.</summary>
+    private static bool SameWord(string a, string b)
+    {
+        if (a == b) return true;
+        if (Math.Abs(a.Length - b.Length) != 1 || Math.Min(a.Length, b.Length) < 6) return false;
+        var (shorter, longer) = a.Length < b.Length ? (a, b) : (b, a);
+        var i = 0;
+        while (i < shorter.Length && shorter[i] == longer[i]) i++;
+        return shorter[i..] == longer[(i + 1)..];
+    }
+
+    private static bool InPlace(string place, string borough, string neighbourhood, string zip)
+    {
+        var zipTyped = Regex.Match(place, @"\b\d{5}\b").Value;
+        var rest = Regex.Replace(place, @"\b(\d{5}( \d{4})?|usa|united states|ny)\b", " ");
+        rest = string.Join(' ', rest.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        var named = Boroughs.FirstOrDefault(b => Regex.IsMatch(rest, $@"\b{b}\b"));
+        if (named is not null)
+            return named == PropertyStore.Normalize(borough);
+        if (rest is "new york" or "new york city" or "nyc")
+            return rest != "new york" || PropertyStore.Normalize(borough) == "manhattan";
+        if (rest.Length > 0)
+            return Regex.Replace(rest, " new york$", "") == PropertyStore.Normalize(neighbourhood) || (zipTyped.Length > 0 && zipTyped == zip);
+        return zipTyped.Length == 0 || zipTyped == zip;
     }
 
     /// <summary>Drop apartment/unit parts; GeoSearch works per building.</summary>
