@@ -125,3 +125,17 @@ public class BuildingLookAlikeTests
         }
     });
 }
+
+public class FailedExtraLookupTests
+{
+    [Fact]
+    public async Task A_timed_out_extra_gives_the_fallback_and_is_asked_again()
+    {
+        var cache = new Dictionary<string, Task<int>>();
+        var calls = 0;
+        Task<int> Load() => ++calls == 1 ? Task.FromException<int>(new TaskCanceledException()) : Task.FromResult(3);
+
+        Assert.Equal(1, await NycPublicRecords.OrElse(NycPublicRecords.CachedAsync(cache, "a", Load), 1));
+        Assert.Equal(3, await NycPublicRecords.OrElse(NycPublicRecords.CachedAsync(cache, "a", Load), 1));
+    }
+}

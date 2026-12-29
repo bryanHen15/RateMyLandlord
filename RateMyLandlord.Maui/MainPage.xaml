@@ -32,6 +32,7 @@
                             <Label Grid.Column="0" Text="🔍" FontSize="18" VerticalOptions="Center"
                                    SemanticProperties.Description="Search" />
                             <Entry x:Name="SearchEntry"
+                                   MaxLength="200"
                                    Grid.Column="1"
                                    FontSize="16"
                                    Placeholder="Search by address or landlord..."

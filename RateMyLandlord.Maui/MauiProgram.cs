@@ -8,6 +8,10 @@ namespace RateMyLandlord.Maui
 
         public static MauiApp CreateMauiApp()
         {
+            // Address matching runs a couple of dozen patterns for every building on each search keystroke. The
+            // default cache holds 15, so they would be rebuilt every time, which is about 20 times slower.
+            System.Text.RegularExpressions.Regex.CacheSize = 100;
+
             var builder = MauiApp.CreateBuilder();
             builder
                 .UseMauiApp<App>()

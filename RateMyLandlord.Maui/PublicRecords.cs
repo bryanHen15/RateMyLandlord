@@ -165,9 +165,10 @@ public static class NycPublicRecords
         // Only the violation queries depend on scope; the rest is cached per lot/building so
         // switching scope doesn't re-run the slow 311 query.
         var violations = GetViolationsAsync(violationFilter);
-        var buildingsOnLot = CachedAsync(LotCountCache, building.Bbl, () => CountBuildingsOnLotAsync(building.Bbl));
+        // These two are extras: if one fails, show the report without it and ask again next time.
+        var buildingsOnLot = OrElse(CachedAsync(LotCountCache, building.Bbl, () => CountBuildingsOnLotAsync(building.Bbl)), 1);
         var complaints = CachedAsync(ComplaintsCache, building.Bbl, () => Get311Async(building.Bbl));
-        var registration = CachedAsync(RegistrationCache, building.Bin, () => GetRegistrationAsync(building.Bin));
+        var registration = OrElse(CachedAsync(RegistrationCache, building.Bin, () => GetRegistrationAsync(building.Bin)), null);
         var redFlags = CachedAsync(RedFlagsCache, building.Bbl, () => GetRedFlagsAsync(building.Bbl));
         await Task.WhenAll(violations, buildingsOnLot, complaints, registration, redFlags);
 
@@ -175,20 +176,26 @@ public static class NycPublicRecords
             complaints.Result.Top, complaints.Result.Total, registration.Result, redFlags.Result);
     }
 
-    /// <summary>Distinct buildings on the lot that appear in HPD's records (1 for most addresses).</summary>
-    private static async Task<int> CountBuildingsOnLotAsync(string bbl)
+    /// <summary>The value, or the fallback when the request fails or times out.</summary>
+    internal static async Task<T> OrElse<T>(Task<T> task, T fallback)
     {
         try
         {
-            var rows = await SoqlAsync("wvxf-dwi5",
-                ("$select", "count(distinct bin) AS b"),
-                ("$where", $"bbl='{bbl}'"));
-            return Math.Max(1, rows.Sum(r => Int(r, "b")));
+            return await task;
         }
-        catch (HttpRequestException)
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException)
         {
-            return 1; // only used to decide whether to offer the toggle
+            return fallback;
         }
+    }
+
+    /// <summary>Distinct buildings on the lot that appear in HPD's records (1 for most addresses).</summary>
+    private static async Task<int> CountBuildingsOnLotAsync(string bbl)
+    {
+        var rows = await SoqlAsync("wvxf-dwi5",
+            ("$select", "count(distinct bin) AS b"),
+            ("$where", $"bbl='{bbl}'"));
+        return Math.Max(1, rows.Sum(r => Int(r, "b")));
     }
 
     // ---------- 1. Geocoding ----------
@@ -458,24 +465,17 @@ public static class NycPublicRecords
 
     private static async Task<BuildingRegistration?> GetRegistrationAsync(string bin)
     {
-        try
-        {
-            var regs = await SoqlAsync("tesw-yqqr",
-                ("$where", $"bin='{bin}'"),
-                ("$order", "lastregistrationdate DESC"),
-                ("$limit", "1"));
-            var regId = regs.Select(r => Str(r, "registrationid")).FirstOrDefault();
-            if (regId is null || !regId.All(char.IsDigit))
-                return null;
+        var regs = await SoqlAsync("tesw-yqqr",
+            ("$where", $"bin='{bin}'"),
+            ("$order", "lastregistrationdate DESC"),
+            ("$limit", "1"));
+        var regId = regs.Select(r => Str(r, "registrationid")).FirstOrDefault();
+        if (regId is null || !regId.All(char.IsDigit))
+            return null;
 
-            var contacts = await SoqlAsync("feu5-w2e2", ("$where", $"registrationid={regId}"));
+        var contacts = await SoqlAsync("feu5-w2e2", ("$where", $"registrationid={regId}"));
 
-            return SummarizeContacts(contacts);
-        }
-        catch (HttpRequestException)
-        {
-            return null; // registration is a nice-to-have; don't fail the whole report
-        }
+        return SummarizeContacts(contacts);
     }
 
     /// <summary>
