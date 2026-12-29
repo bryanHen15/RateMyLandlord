@@ -83,7 +83,7 @@ RateMyLandlord.Maui/
   AboutPage.cs            About tab
   ModerationPage.cs       Reports, disputes and appeals, for people in the moderators table
 supabase/schema.sql       Database tables and security rules for shared reviews
-docs/                     Privacy policy and community guidelines (drafts)
+docs/                     Privacy policy, community guidelines and web pages (drafts, not published)
   RatingUi.cs, PropertyCards.cs   Shared UI pieces (badges, bars, star control, cards)
   Resources/Styles/       Colors.xaml + Styles.xaml (indigo theme, light & dark)
 RateMyLandlord.Tests/     xUnit tests for scoring, record parsing and sharing (no MAUI workload needed)

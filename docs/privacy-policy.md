@@ -1,6 +1,6 @@
 # Building Rater: Privacy Policy
 
-_Draft, last updated December 28, 2026. Review it (ideally with a lawyer), fill in the contact line, and host it at a public URL before submitting to the app stores._
+_Draft, last updated December 28, 2026. Review it (ideally with a lawyer) and host it at a public URL before submitting to the app stores._
 
 Building Rater helps renters look up buildings and management companies and share reviews of where they've lived.
 
@@ -43,4 +43,6 @@ The app is not meant for children under 13, and we don't knowingly collect their
 
 ## Contact
 
-Questions or deletion requests: **[your contact email]**
+Questions, deletion requests and replies from management companies: **buildingrater.support@gmail.com** (a Gmail account, so Google processes what you send). We use your message and address only to handle your request, and keep them only as long as that takes.
+
+If you can't open the app, email us your anonymous ID (**About → Copy my anonymous ID**) and we will delete that account and its reviews. Without the ID we may not be able to tell which reviews are yours.

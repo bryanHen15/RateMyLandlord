@@ -7,6 +7,8 @@ public class AboutPage : ContentPage
     private const string PrivacyUrl = "https://github.com/bryanHen15/RateMyLandlord/blob/main/docs/privacy-policy.md";
     private const string GuidelinesUrl = "https://github.com/bryanHen15/RateMyLandlord/blob/main/docs/community-guidelines.md";
 
+    private const string SupportEmail = "buildingrater.support@gmail.com";
+
     private readonly VerticalStackLayout _disputes = [];
     private readonly VerticalStackLayout _moderator = [];
 
@@ -53,6 +55,7 @@ public class AboutPage : ContentPage
                   "Addresses you look up are sent to New York City's and New Jersey's public data services.",
             ("Read the privacy policy", PrivacyUrl)));
         body.Add(DeleteSection());
+        body.Add(ContactSection());
         body.Add(RatingUi.Muted($"Version {AppInfo.Current.VersionString} ({AppInfo.Current.BuildString})", 12));
 
         var page = new VerticalStackLayout { Spacing = 0 };
@@ -133,6 +136,25 @@ public class AboutPage : ContentPage
             stack.Add(appeal);
         }
         _disputes.Add(RatingUi.Card(stack));
+    }
+
+    private static View ContactSection()
+    {
+        var stack = new VerticalStackLayout { Spacing = 8 };
+        stack.Add(new Label { Text = "✉️  Contact us", Style = RatingUi.Style("SectionTitle") });
+        stack.Add(new Label
+        {
+            Text = "Questions, a problem with a review, or you manage a building and want to reply to one: " + SupportEmail,
+            FontSize = 15
+        });
+        var copy = new Button { Text = "Copy the address", Style = RatingUi.Style("SecondaryButton"), HorizontalOptions = LayoutOptions.Start };
+        copy.Clicked += async (_, _) =>
+        {
+            await Clipboard.Default.SetTextAsync(SupportEmail);
+            copy.Text = "Copied";
+        };
+        stack.Add(copy);
+        return RatingUi.Card(stack);
     }
 
     private View DeleteSection()

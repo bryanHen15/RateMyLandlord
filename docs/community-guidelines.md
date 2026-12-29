@@ -25,7 +25,7 @@ Reviews help other renters decide where to live, so they need to be honest and f
 
 - **Report** it if it breaks these rules.
 - **Dispute** it if you think it is false. A moderator keeps or removes it and writes why. Whoever loses can appeal once. The writer is never told who disputed it.
-- A management company can answer a review. A moderator posts the reply after checking who sent it.
+- A management company can answer a review: email buildingrater.support@gmail.com from a company address with the building's address and your reply. A moderator posts it after checking who sent it. Claiming a building never lets a company edit, hide or see who wrote a review.
 - **Block reviewer** hides what that person wrote about that building, for you only. It can't hide their other reviews without showing which ones they wrote.
 
 Public records shown in the app come from New York City agencies and the State of New Jersey. City records show what was reported or filed, not whether a landlord is at fault.
