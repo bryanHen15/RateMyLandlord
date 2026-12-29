@@ -83,3 +83,38 @@ public class AddressKeyTests
         Assert.False(PropertyStore.MergeDuplicates(list));
     }
 }
+
+public class AddressCollisionTests
+{
+    [Theory]
+    [InlineData("10 Steinway Street, Queens")]
+    [InlineData("10 Sterling Place, Brooklyn")]
+    [InlineData("10 Stewart Ave, Brooklyn")]
+    [InlineData("1 United Nations Plaza, Manhattan")]
+    [InlineData("10 Ste Marie St, Bronx")]
+    public void Street_names_that_start_like_a_unit_word_are_kept(string address) =>
+        Assert.Equal(address, PropertyStore.BuildingAddress(address));
+
+    [Theory]
+    [InlineData("10 Main St Apt 4B")]
+    [InlineData("10 Main St Apt4")]
+    [InlineData("10 Main St, Apt. #4")]
+    [InlineData("10 Main St Unit B")]
+    [InlineData("10 Main St, Apt PH")]
+    [InlineData("10 Main St Apt Rear")]
+    [InlineData("10 Main St Ste 200")]
+    [InlineData("10 Main St #4")]
+    public void Units_are_still_removed(string typed) =>
+        Assert.Equal("10 Main St", PropertyStore.BuildingAddress(typed));
+
+    [Theory]
+    [InlineData("10 Main St, NJ 07030", "10 Main St, NJ 07102")]
+    [InlineData("10 Broadway, NY 10004", "10 Broadway, NY 11249")]
+    [InlineData("10 Main St 07030", "10 Main St 07102")]
+    public void Without_a_town_the_zip_still_tells_buildings_apart(string one, string other) =>
+        Assert.NotEqual(PropertyStore.AddressKey(one), PropertyStore.AddressKey(other));
+
+    [Fact]
+    public void A_borough_written_without_commas_still_drops_the_zip() =>
+        Assert.Equal("1520 sedgwick avenue bronx", PropertyStore.AddressKey("1520 Sedgwick Ave Bronx NY 10453"));
+}
