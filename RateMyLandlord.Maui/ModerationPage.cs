@@ -121,6 +121,25 @@ public class ModerationPage : ContentPage
 /// <summary>Actions a moderator can take from the queue or from a building page.</summary>
 public static class ModeratorActions
 {
+    public static async Task FixLandlordAsync(Page page, string reviewId)
+    {
+        var name = await page.DisplayPromptAsync("Fix company name", "The company or building name for this address. Never a person's name.",
+            "Next", "Cancel", maxLength: 200);
+        if (string.IsNullOrWhiteSpace(name)) return;
+        var check = await page.DisplayPromptAsync("How do you know?", "Kept in the log.", "Save", "Cancel", maxLength: 500);
+        if (string.IsNullOrWhiteSpace(check)) return;
+        try
+        {
+            await CloudSync.SetLandlordAsync(reviewId, name.Trim(), check.Trim());
+            await CloudSync.SyncAsync();
+            await page.DisplayAlertAsync("Name changed", "Everyone sees the new name after their app next updates.", "OK");
+        }
+        catch (Exception)
+        {
+            await page.DisplayAlertAsync("Not changed", "Check your connection, and that the database has the latest setup.", "OK");
+        }
+    }
+
     public static async Task PostReplyAsync(Page page, string reviewId)
     {
         var body = await page.DisplayPromptAsync("Company reply", "The company's words, shown under the review.", "Next", "Cancel", maxLength: 2000);

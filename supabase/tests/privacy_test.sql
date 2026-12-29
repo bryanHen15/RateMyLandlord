@@ -16,7 +16,7 @@ begin
 end $$;
 -- Save a review the way the app does.
 create function test.save(p_id text, p_key text, p_more jsonb default '{}') returns void language sql as $$
-    select public.save_review(initcap(p_key) || ' Street', 'X LLC', jsonb_build_object('id', p_id, 'property_key', p_key,
+    select public.save_review(initcap(p_key), 'X LLC', jsonb_build_object('id', p_id, 'property_key', p_key,
         'maintenance', 1, 'communication', 1, 'habitability', 1, 'lease_fairness', 1) || p_more)
 $$;
 grant usage on schema test to authenticated, anon;
@@ -26,21 +26,23 @@ set role authenticated;
 -- Renter A reviews two buildings, then edits one.
 set request.jwt.sub = '00000000-0000-0000-0000-00000000000a';
 insert into rule_acceptances (version) values (1);
-select test.save('10000000-0000-0000-0000-000000000001', '1 a st', '{"pros": "first", "proof_type": "Lease"}');
-select test.save('10000000-0000-0000-0000-000000000002', '2 b st', '{"pros": "second"}');
-select test.save('10000000-0000-0000-0000-000000000001', '1 a st', '{"pros": "edited", "maintenance": 2}');
-select test.denied($q$select test.save('10000000-0000-0000-0000-000000000001', '2 b st')$q$);
+select test.save('10000000-0000-0000-0000-000000000001', '1 a street', '{"pros": "first", "proof_type": "Lease"}');
+select test.save('10000000-0000-0000-0000-000000000002', '2 b street', '{"pros": "second"}');
+select test.save('10000000-0000-0000-0000-000000000001', '1 a street', '{"pros": "edited", "maintenance": 2}');
+-- An edit can't move a review, whatever address is sent with it.
+select test.save('10000000-0000-0000-0000-000000000001', '2 b street', '{"pros": "edited", "maintenance": 2}');
+do $$ begin assert (select property_key from reviews where id = '10000000-0000-0000-0000-000000000001') = '1 a street'; end $$;
 
 -- The app can't write the tables directly: conflicts and errors would say what is already there.
-select test.denied($q$insert into properties (address_key, address, landlord) values ('1 a st', 'x', 'y')$q$);
+select test.denied($q$insert into properties (address_key, address, landlord) values ('1 a street', 'x', 'y')$q$);
 select test.denied($q$insert into reviews (id, property_key, maintenance, communication, habitability, lease_fairness)
-    values (gen_random_uuid(), '1 a st', 1, 1, 1, 1)$q$);
+    values (gen_random_uuid(), '1 a street', 1, 1, 1, 1)$q$);
 select test.denied('update reviews set pros = ''x''');
 
 reset role;
 do $$ begin
     begin
-        update reviews set property_key = '2 b st' where property_key = '1 a st';
+        update reviews set property_key = '2 b street' where property_key = '1 a street';
     exception when check_violation then return;
     end;
     raise exception 'a review must stay with its building';
@@ -55,7 +57,7 @@ do $$ begin
 end $$;
 -- Even after B reviews the same address, nothing shows whether someone else got there first.
 insert into rule_acceptances (version) values (1);
-select test.save('10000000-0000-0000-0000-00000000000b', '1 a st');
+select test.save('10000000-0000-0000-0000-00000000000b', '1 a street');
 do $$ begin assert (select count(*) from public_properties) = 0, 'B learns nothing from saving'; end $$;
 delete from reviews where id = '10000000-0000-0000-0000-00000000000b';
 set request.jwt.sub = '00000000-0000-0000-0000-00000000000a';
@@ -77,7 +79,7 @@ do $$
 begin
     assert (select count(*) from public_reviews) = 2, 'B should see both reviews';
     assert (select bool_and(not is_mine) from public_reviews), 'neither review is B''s';
-    assert (select pros from public_reviews where property_key = '1 a st') = 'edited', 'the edit should be saved';
+    assert (select pros from public_reviews where property_key = '1 a street') = 'edited', 'the edit should be saved';
     assert (select bool_and(created_month = date_trunc('month', created_month)) from public_reviews), 'dates are months only';
     assert (select count(proof_type) from public_reviews) = 0, 'proof type is private';
     assert (select count(*) from reviews) = 0, 'the table shows only your own rows';
@@ -98,7 +100,7 @@ select test.denied('select created_at from properties');
 select test.denied('select * from review_reports');
 select test.denied('update reviews set status = ''hidden''');
 select test.denied('update reviews set verification = ''Verified''');
-select test.denied($q$select test.save('10000000-0000-0000-0000-000000000001', '1 a st', '{"pros": "hacked"}')$q$);
+select test.denied($q$select test.save('10000000-0000-0000-0000-000000000001', '1 a street', '{"pros": "hacked"}')$q$);
 delete from reviews where id = '10000000-0000-0000-0000-000000000001';
 insert into review_reports (review_id, reason) values ('10000000-0000-0000-0000-000000000001', 'Spam');
 

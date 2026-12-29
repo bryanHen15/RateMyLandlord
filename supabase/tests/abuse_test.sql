@@ -1,0 +1,137 @@
+-- Ways one account could break, flood or take over the shared data, with made-up rows in an empty throwaway
+-- Postgres. Never run this against the real project. Run it with supabase/tests/run.sh.
+\set ON_ERROR_STOP on
+
+insert into auth.users select ('00000000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid from generate_series(1, 12) n;
+insert into moderators values ('00000000-0000-0000-0000-000000000012');
+
+create schema test;
+create function test.fails(q text, expected text) returns void language plpgsql as $$
+begin
+    begin
+        execute q;
+    exception when others then
+        if sqlstate = expected then return; end if;
+        raise exception 'wrong error % (%) for: %', sqlstate, sqlerrm, q;
+    end;
+    raise exception 'should have failed: %', q;
+end $$;
+create function test.id(n int) returns text language sql as $$ select '40000000-0000-0000-0000-' || lpad(n::text, 12, '0') $$;
+create function test.save(n int, p_address text, p_more jsonb default '{}', p_landlord text default 'Acme LLC') returns void language sql as $$
+    select public.save_review(p_address, p_landlord, jsonb_build_object('id', test.id(n), 'property_key', 'whatever the app says',
+        'maintenance', 4, 'communication', 4, 'habitability', 4, 'lease_fairness', 4, 'tenancy_status', 'Former tenant') || p_more)
+$$;
+create function test.as_user(n int) returns void language sql as $$
+    select set_config('request.jwt.sub', '00000000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'), false);
+$$;
+create function test.publish() returns void language sql security definer as $$
+    update public.reviews set publish_at = now() - interval '1 minute'
+$$;
+grant usage on schema test to authenticated, anon;
+
+set role authenticated;
+select test.as_user(1);
+-- Only the current rules version can be accepted, so the table can't be filled with rows.
+select test.fails('insert into rule_acceptances (version) values (2)', '42501');
+insert into rule_acceptances (version) values (1);
+
+-- Tags are a short, flat list: a nested one would stop every phone reading the download.
+select test.fails($q$select test.save(1, '1 Elm St, Bronx', '{"tags": [["a","b"]]}')$q$, '23514');
+select test.fails($q$select test.save(1, '1 Elm St, Bronx', '{"tags": ["a", null]}')$q$, '23514');
+select test.fails(format($q$select test.save(1, '1 Elm St, Bronx', '{"tags": ["%s"]}')$q$, repeat('x', 601)), '23514');
+
+-- No apartment, floor or unit beside a review, and the address has to start with a building number.
+select test.fails($q$select test.save(1, '1 Elm St, 4B, Bronx')$q$, '23514');
+select test.fails($q$select test.save(1, '1 Elm St, 3rd floor, Bronx')$q$, '23514');
+select test.fails($q$select test.save(1, '1 Elm St Apt. No. 4B')$q$, '23514');
+select test.fails($q$select test.save(1, '1 Elm St #12')$q$, '23514');
+select test.fails($q$select test.save(1, '1 Elm St 4B, Bronx')$q$, '23514');
+select test.fails($q$select test.save(1, 'Elm Street')$q$, '23514');
+-- Ordinary addresses that look a bit like those still work.
+select test.save(1, '10 Steinway Street, Queens');
+select test.save(2, '1 United Nations Plaza, Manhattan, 10017');
+
+-- One person, one review per building, however the address is spelled.
+select test.fails($q$select test.save(3, '10 STEINWAY ST., Queens, NY')$q$, '23505');
+select test.fails($q$select test.save(3, '10  Steinway  Street, Queens, New York 11105')$q$, '23505');
+
+-- Deleting a review doesn't give the day's attempt back, and a deleted id can't come back.
+delete from reviews where id = test.id(1)::uuid;
+select test.fails($q$select test.save(1, '10 Steinway Street, Queens')$q$, '42501');
+select test.save(3, '3 Elm St, Bronx');
+select test.save(4, '4 Elm St, Bronx');
+select test.save(5, '5 Elm St, Bronx');
+delete from reviews where id = test.id(5)::uuid;
+select test.fails($q$select test.save(6, '6 Elm St, Bronx')$q$, '23514');
+
+-- A building name set by a review that has since gone is replaced by the next one.
+select test.as_user(2);
+insert into rule_acceptances (version) values (1);
+select test.save(20, '20 Oak Ave, Bronx', '{}', 'Squatter LLC');
+delete from reviews where id = test.id(20)::uuid;
+select test.as_user(3);
+insert into rule_acceptances (version) values (1);
+select test.save(30, '20 Oak Ave, Bronx', '{}', 'Landlord not registered');
+reset role;
+do $$ begin assert (select landlord from properties where address_key = '20 oak avenue bronx') = 'Landlord not registered'; end $$;
+set role authenticated;
+-- A real company name replaces a "not registered" placeholder, but not another company's name.
+select test.as_user(4);
+insert into rule_acceptances (version) values (1);
+select test.save(40, '20 Oak Ave, Bronx', '{}', 'Real Owner LLC');
+select test.as_user(5);
+insert into rule_acceptances (version) values (1);
+select test.save(50, '20 Oak Ave, Bronx', '{}', 'Rival LLC');
+reset role;
+do $$ begin assert (select landlord from properties where address_key = '20 oak avenue bronx') = 'Real Owner LLC'; end $$;
+set role authenticated;
+
+-- A moderator can put a wrong name right; nobody else can.
+select test.fails($q$select set_landlord(test.id(40)::uuid, 'Mine LLC', 'x')$q$, '42501');
+select test.as_user(12);
+select test.fails($q$select set_landlord(test.id(40)::uuid, 'call 718-555-0142', 'x')$q$, '23514');
+select set_landlord(test.id(40)::uuid, 'Right Company LLC', 'city registration checked');
+reset role;
+do $$ begin
+    assert (select landlord from properties where address_key = '20 oak avenue bronx') = 'Right Company LLC';
+    assert (select reason from moderation_log where action = 'set_landlord') = 'city registration checked (was: Real Owner LLC)';
+end $$;
+
+-- New words can be reported and disputed again, and an old company reply says it is old.
+select test.publish();
+set role authenticated;
+select test.as_user(6);
+insert into review_reports (review_id, reason) values (test.id(40)::uuid, 'Spam');
+select test.fails($q$insert into review_reports (review_id, reason) values (test.id(40)::uuid, 'Spam')$q$, '23505');
+insert into disputes (review_id, role, reason) values (test.id(40)::uuid, 'other', 'This never happened.');
+select test.as_user(12);
+select decide_dispute((select open_dispute from moderation_queue()), false, 'fine as written');
+select post_reply(test.id(40)::uuid, 'We fixed it.', 'company email');
+select test.as_user(4);
+select test.save(40, '20 Oak Ave, Bronx', '{"cons": "Completely different words."}');
+do $$ begin
+    assert (select reply from public_reviews where is_mine) = 'Written before this review was edited: We fixed it.';
+end $$;
+select test.as_user(6);
+insert into review_reports (review_id, reason) values (test.id(40)::uuid, 'Spam');
+insert into disputes (review_id, role, reason) values (test.id(40)::uuid, 'other', 'The new words are wrong too.');
+
+-- One account can't bury the moderators.
+reset role;
+insert into reviews (id, property_key, author_id, maintenance, communication, habitability, lease_fairness, publish_at)
+    select test.id(100 + n)::uuid, '20 oak avenue bronx', ('00000000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid,
+        3, 3, 3, 3, now() from generate_series(7, 11) n;
+select test.publish();
+set role authenticated;
+select test.as_user(7);
+insert into disputes (review_id, role, reason)
+    select test.id(100 + n)::uuid, 'other', 'Ten characters at least.' from generate_series(8, 11) n;
+insert into disputes (review_id, role, reason) values (test.id(30)::uuid, 'other', 'Ten characters at least.');
+select test.fails($q$insert into disputes (review_id, role, reason) values (test.id(50)::uuid, 'other', 'Ten characters at least.')$q$, '23514');
+
+-- None of the bookkeeping tables are open to the app.
+select test.fails('select * from post_log', '42501');
+select test.fails('select * from deleted_review_ids', '42501');
+select test.fails($q$select address_key('1 a st')$q$, '42501');
+reset role;
+\echo PASS: flooding and take-over checks

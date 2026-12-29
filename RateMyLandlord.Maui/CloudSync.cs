@@ -48,13 +48,16 @@ public record CloudReview(
         Maintenance, Communication, Habitability, LeaseFairness, Pros, Cons, TenancyStatus,
         CreatedMonth,
         Enum.TryParse<VerificationStatus>(Verification, out var v) ? v : VerificationStatus.None,
-        ProofType, Tags, WouldRentAgain, Id,
+        ProofType, Tags?.Where(t => t is not null).ToArray(), WouldRentAgain, Id,
         IsMine: IsMine == true,
         Synced: true,
         IsWaiting: IsWaiting == true,
         IsHidden: IsHidden == true,
         Reply: Reply);
 }
+
+/// <summary>The server said no and said why, in words the person can read.</summary>
+public sealed class ServerRefusal(string message) : Exception(message);
 
 /// <summary>A dispute this person filed, or (from notices) a decision about one of their own reviews.</summary>
 public record Dispute(
@@ -144,10 +147,11 @@ public static class CloudSync
             await UploadPendingAsync(session);
             IsModerator = await RpcAsync<bool>("is_moderator", new { });
 
-            var properties = await GetAllAsync<CloudProperty>(session, "public_properties", "select=address_key,address,landlord&order=address_key.asc");
-            var reviews = await GetAllAsync<CloudReview>(session, "public_reviews",
+            var properties = Readable<CloudProperty>(await GetAllAsync<JsonElement>(session, "public_properties",
+                "select=address_key,address,landlord&order=address_key.asc"));
+            var reviews = Readable<CloudReview>(await GetAllAsync<JsonElement>(session, "public_reviews",
                 "select=id,property_key,maintenance,communication,habitability,lease_fairness,pros,cons," +
-                "tenancy_status,tags,would_rent_again,verification,proof_type,created_month,is_mine,is_waiting,is_hidden,reply&order=id.asc");
+                "tenancy_status,tags,would_rent_again,verification,proof_type,created_month,is_mine,is_waiting,is_hidden,reply&order=id.asc"));
 
             MainThread.BeginInvokeOnMainThread(() =>
             {
@@ -248,7 +252,34 @@ public static class CloudSync
         var session = await EnsureSessionAsync();
         using var request = Request(HttpMethod.Post, "review_reports", session);
         request.Content = JsonContent.Create(new { review_id = review.Id, reason });
-        (await Http.SendAsync(request)).EnsureSuccessStatusCode();
+        await EnsureTakenAsync(await Http.SendAsync(request));
+    }
+
+    /// <summary>A rule broken (a daily limit, say) comes back as 400 with the reason; anything else is a failure.</summary>
+    private static async Task EnsureTakenAsync(HttpResponseMessage response)
+    {
+        if (response.StatusCode == System.Net.HttpStatusCode.BadRequest)
+            throw new ServerRefusal(await RefusalAsync(response));
+        response.EnsureSuccessStatusCode();
+    }
+
+    /// <summary>Rows the app can read. One bad row must not stop everyone else's from arriving.</summary>
+    internal static List<T> Readable<T>(IEnumerable<JsonElement> rows)
+    {
+        var readable = new List<T>();
+        foreach (var row in rows)
+        {
+            try
+            {
+                if (row.Deserialize<T>() is { } item)
+                    readable.Add(item);
+            }
+            catch (JsonException ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Skipped a row that couldn't be read: {ex.Message}");
+            }
+        }
+        return readable;
     }
 
     public static async Task DisputeAsync(TenantReview review, string role, string reason)
@@ -258,7 +289,7 @@ public static class CloudSync
         var session = await EnsureSessionAsync();
         using var request = Request(HttpMethod.Post, "disputes", session);
         request.Content = JsonContent.Create(new { review_id = review.Id, role, reason });
-        (await Http.SendAsync(request)).EnsureSuccessStatusCode();
+        await EnsureTakenAsync(await Http.SendAsync(request));
     }
 
     public static async Task<List<Dispute>> MyDisputesAsync()
@@ -316,6 +347,10 @@ public static class CloudSync
 
     public static Task PostReplyAsync(string reviewId, string body, string howChecked) =>
         CallAsync("post_reply", new { p_review = reviewId, p_body = body, p_reason = howChecked });
+
+    /// <summary>Corrects the company name the first review gave a building.</summary>
+    public static Task SetLandlordAsync(string reviewId, string landlord, string reason) =>
+        CallAsync("set_landlord", new { p_review = reviewId, p_landlord = landlord, p_reason = reason });
 
     private static async Task<HttpResponseMessage> SendRpcAsync(string function, object arguments)
     {
@@ -390,41 +425,48 @@ public static class CloudSync
         foreach (var p in local)
             byKey.TryAdd(PropertyStore.AddressKey(p.PropertyAddress), p);
 
+        // The server's key for a building is its own; match on the address so the two never need to agree.
+        var serverKeys = new Dictionary<string, LandlordProperty>();
         foreach (var rp in remoteProperties)
         {
-            if (!byKey.ContainsKey(rp.AddressKey))
+            var key = PropertyStore.AddressKey(rp.Address);
+            if (!byKey.TryGetValue(key, out var listing))
             {
-                var added = new LandlordProperty(rp.Landlord, rp.Address);
-                local.Add(added);
-                byKey[rp.AddressKey] = added;
+                listing = new LandlordProperty(rp.Landlord, rp.Address);
+                local.Add(listing);
+                byKey[key] = listing;
             }
+            else if (!PropertyStore.IsPlaceholderLandlord(rp.Landlord))
+                listing.LandlordOrManager = rp.Landlord; // the shared name, which a moderator may have corrected
+            serverKeys[rp.AddressKey] = listing;
         }
 
-        var remoteByProperty = remoteReviews.GroupBy(r => r.PropertyKey).ToDictionary(g => g.Key, g => g.ToList());
-        var remoteIds = remoteByProperty.Values.SelectMany(l => l).Select(r => r.Id).ToHashSet();
+        var incoming = remoteReviews.ToList();
+        var remoteIds = incoming.Select(r => r.Id).ToHashSet();
 
-        foreach (var (key, property) in byKey)
-        {
-            // Drop synced copies that no longer exist on the server; keep anything not uploaded yet.
+        // Drop synced copies that no longer exist on the server; keep anything not uploaded yet.
+        foreach (var property in local)
             property.Reviews.RemoveAll(r => r.Synced && r.Id is not null && !remoteIds.Contains(r.Id));
 
-            if (!remoteByProperty.TryGetValue(key, out var incoming))
+        foreach (var cr in incoming)
+        {
+            var property = local.FirstOrDefault(p => p.Reviews.Any(r => r.Id == cr.Id))
+                           ?? serverKeys.GetValueOrDefault(cr.PropertyKey)
+                           ?? byKey.GetValueOrDefault(cr.PropertyKey);
+            if (property is null)
                 continue;
-            foreach (var cr in incoming)
-            {
-                var index = property.Reviews.FindIndex(r => r.Id == cr.Id);
-                var review = cr.ToReview();
-                if (index < 0)
-                    property.Reviews.Add(review);
-                else if (property.Reviews[index].Synced)
-                    property.Reviews[index] = review;
-                else // an edit that hasn't uploaded: keep the words, take what only the server knows
-                    property.Reviews[index] = property.Reviews[index] with
-                    {
-                        Verification = review.Verification, IsWaiting = review.IsWaiting,
-                        IsHidden = review.IsHidden, Reply = review.Reply
-                    };
-            }
+            var index = property.Reviews.FindIndex(r => r.Id == cr.Id);
+            var review = cr.ToReview();
+            if (index < 0)
+                property.Reviews.Add(review);
+            else if (property.Reviews[index].Synced)
+                property.Reviews[index] = review;
+            else // an edit that hasn't uploaded: keep the words, take what only the server knows
+                property.Reviews[index] = property.Reviews[index] with
+                {
+                    Verification = review.Verification, IsWaiting = review.IsWaiting,
+                    IsHidden = review.IsHidden, Reply = review.Reply
+                };
         }
     }
 

@@ -7,6 +7,18 @@ insert into auth.users values ('00000000-0000-0000-0000-00000000000a'), ('000000
     ('00000000-0000-0000-0000-00000000000c'), ('00000000-0000-0000-0000-00000000000d');
 insert into moderators values ('00000000-0000-0000-0000-00000000000c');
 
+-- Building keys agree with the app on every shared case.
+create temp table address_cases (expected text, address text);
+\copy address_cases from 'address_cases.tsv'
+do $$
+declare bad text;
+begin
+    select string_agg(format('%s -> %s (app: %s)', address, address_key(address), expected), E'\n') into bad
+    from address_cases where address_key(address) <> expected;
+    assert bad is null, E'keys disagree:\n' || bad;
+    assert (select count(*) from address_cases) >= 30, 'the cases did not load';
+end $$;
+
 -- The filter agrees with the app on every shared case.
 create temp table cases (expected text, body text);
 \copy cases from 'content_cases.tsv'
@@ -34,7 +46,7 @@ begin
 end $$;
 -- Save a review the way the app does.
 create function test.save(p_id text, p_key text, p_more jsonb default '{}') returns void language sql as $$
-    select public.save_review(initcap(p_key) || ' Street', 'X LLC', jsonb_build_object('id', p_id, 'property_key', p_key,
+    select public.save_review(initcap(p_key), 'X LLC', jsonb_build_object('id', p_id, 'property_key', p_key,
         'maintenance', 4, 'communication', 4, 'habitability', 4, 'lease_fairness', 4,
         'tenancy_status', 'Former tenant') || p_more)
 $$;
@@ -46,17 +58,17 @@ set role authenticated;
 
 -- No review without accepting the rules.
 set request.jwt.sub = '00000000-0000-0000-0000-00000000000a';
-select test.fails($q$select test.save('20000000-0000-0000-0000-000000000001', '1 a st')$q$, '42501');
+select test.fails($q$select test.save('20000000-0000-0000-0000-000000000001', '1 a street')$q$, '42501');
 insert into rule_acceptances (version) values (1) on conflict (user_id, version) do nothing;
 insert into rule_acceptances (version) values (1) on conflict (user_id, version) do nothing;
 
 -- The filter applies to new reviews, edits, tags and building names.
-select test.fails($q$select test.save('20000000-0000-0000-0000-000000000001', '1 a st', '{"cons": "call 718-555-0142"}')$q$, '23514');
-select test.fails($q$select test.save('20000000-0000-0000-0000-000000000001', '1 a st', '{"tags": ["a@b.com"]}')$q$, '23514');
+select test.fails($q$select test.save('20000000-0000-0000-0000-000000000001', '1 a street', '{"cons": "call 718-555-0142"}')$q$, '23514');
+select test.fails($q$select test.save('20000000-0000-0000-0000-000000000001', '1 a street', '{"tags": ["a@b.com"]}')$q$, '23514');
 select test.fails($q$select save_review('9 Z St', 'call 718-555-0142', '{"id": "20000000-0000-0000-0000-000000000009",
     "property_key": "9 z st", "maintenance": 1, "communication": 1, "habitability": 1, "lease_fairness": 1}')$q$, '23514');
-select test.save('20000000-0000-0000-0000-000000000001', '1 a st', '{"pros": "Quick repairs."}');
-select test.fails($q$select test.save('20000000-0000-0000-0000-000000000001', '1 a st', '{"pros": "see www.example.com"}')$q$, '23514');
+select test.save('20000000-0000-0000-0000-000000000001', '1 a street', '{"pros": "Quick repairs."}');
+select test.fails($q$select test.save('20000000-0000-0000-0000-000000000001', '1 a street', '{"pros": "see www.example.com"}')$q$, '23514');
 
 -- Unpublished reviews can't be disputed; only moderators can moderate.
 set request.jwt.sub = '00000000-0000-0000-0000-00000000000b';
@@ -74,7 +86,7 @@ set role authenticated;
 set request.jwt.sub = '00000000-0000-0000-0000-00000000000c';
 select moderate_review('20000000-0000-0000-0000-000000000001', 'verify', 'lease checked');
 set request.jwt.sub = '00000000-0000-0000-0000-00000000000a';
-select test.save('20000000-0000-0000-0000-000000000001', '1 a st', '{"pros": "Quick repairs, mostly."}');
+select test.save('20000000-0000-0000-0000-000000000001', '1 a street', '{"pros": "Quick repairs, mostly."}');
 do $$ begin
     assert (select verification from public_reviews) = 'None', 'edit removes the badge';
     assert (select not is_waiting from public_reviews), 'an edit must not restart the delay';
@@ -179,14 +191,14 @@ do $$ begin assert (select is_hidden from public_reviews), 'stays down until the
 
 -- Deleting a removed review doesn't clear the way to post it again; a moderator's restore would.
 delete from reviews where id = '20000000-0000-0000-0000-000000000001';
-select test.fails($q$select test.save('20000000-0000-0000-0000-000000000002', '1 a st')$q$, '42501');
+select test.fails($q$select test.save('20000000-0000-0000-0000-000000000002', '1 a street')$q$, '42501');
 
 -- At most five new reviews a day, but editing still works at the limit.
 set request.jwt.sub = '00000000-0000-0000-0000-00000000000d';
 insert into rule_acceptances (version) values (1);
-select test.save('30000000-0000-0000-0000-00000000000' || n, 'k' || n) from generate_series(1, 5) n;
-select test.fails($q$select test.save('30000000-0000-0000-0000-000000000006', 'k6')$q$, '23514');
-select test.save('30000000-0000-0000-0000-000000000001', 'k1', '{"maintenance": 5}');
+select test.save('30000000-0000-0000-0000-00000000000' || n, n || ' k street') from generate_series(1, 5) n;
+select test.fails($q$select test.save('30000000-0000-0000-0000-000000000006', '6 k street')$q$, '23514');
+select test.save('30000000-0000-0000-0000-000000000001', '1 k street', '{"maintenance": 5}');
 
 -- Deleting an account works even if a building that person added now fails the filter, and even with a
 -- removed review; the log stays and names no author.

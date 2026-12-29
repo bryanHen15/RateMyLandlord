@@ -327,10 +327,25 @@ public static class NycPublicRecords
     /// <summary>Drop apartment/unit parts; GeoSearch works per building.</summary>
     // The unit word must stand alone ("Steinway" is not "ste") and be followed by something like a unit:
     // a number, a few letters, or "rear"/"basement" and the like.
-    internal static string CleanAddress(string address) =>
-        Regex.Replace(address,
-            @"[,\s]+(?:(?:apartment|apt|unit|suite|ste)(?![a-z])\.?\s*#?\s*(?=[a-z-]*\d|[a-z]{1,3}(?![\w-])|front|rear|basement|bsmt|penthouse|ground|upper|lower|left|right|garden|top|attic|cellar)|#\s*)[\w-]+",
-            "", RegexOptions.IgnoreCase).Trim();
+    internal static string CleanAddress(string address)
+    {
+        foreach (var unit in UnitParts)
+            address = Regex.Replace(address, unit, "", RegexOptions.IgnoreCase);
+        return address.Trim();
+    }
+
+    // The database refuses an address that still has one of these (check_property_content in supabase/schema.sql).
+    private static readonly string[] UnitParts =
+    [
+        // "Apt 4B", "Unit No. 2", "#12"
+        @"[,\s]+(?:(?:apartment|apt|unit|suite|ste)(?![a-z])\.?\s*(?:no\.?\s*)?#?\s*(?=[a-z-]*\d|[a-z]{1,3}(?![\w-])|front|rear|basement|bsmt|penthouse|ground|upper|lower|left|right|garden|top|attic|cellar)|#\s*)[\w-]+",
+        // ", 4B," ", Floor 2" ", Rear" as a part of its own
+        @"\s*,\s*(?:\d{1,4}[a-z]{0,2}|[a-z]-?\d{1,3}|rear|front|basement|penthouse|ph|(?:floor|fl)\.?\s*\d{1,2})(?=\s*(?:,|$))",
+        // "3rd floor"
+        @"[,\s]+\d{1,2}(?:st|nd|rd|th)\s+(?:floor|fl)\b\.?",
+        // "Sedgwick Ave 4B"
+        @"(?<=\b(?:st|street|ave|av|avenue|road|rd|blvd|boulevard|place|pl|drive|dr|lane|ln|court|ct|terrace|ter|parkway|pkwy)\.?)\s+\d{1,3}[a-z]\b(?=\s*(?:,|$))"
+    ];
 
     private static string? LeadingHouseNumber(string address)
     {

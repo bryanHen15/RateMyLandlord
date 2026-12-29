@@ -107,6 +107,13 @@ public class AddressCollisionTests
     [InlineData("10 Main St Apt Upper")]
     [InlineData("10 Main St Apt Left")]
     [InlineData("10 Main St Unit Garden")]
+    [InlineData("10 Main St, 4B")]
+    [InlineData("10 Main St 4B")]
+    [InlineData("10 Main St, Apt. No. 4B")]
+    [InlineData("10 Main St, 3rd floor")]
+    [InlineData("10 Main St 2nd Fl")]
+    [InlineData("10 Main St, Floor 2")]
+    [InlineData("10 Main St, Rear")]
     public void Units_are_still_removed(string typed) =>
         Assert.Equal("10 Main St", PropertyStore.BuildingAddress(typed));
 
@@ -131,4 +138,20 @@ public class SearchResultTests
     public void Typing_the_state_and_zip_still_lists_the_building() =>
         Assert.True(PropertyStore.Matches(new LandlordProperty("Acme", "1520 Sedgwick Avenue, Bronx"),
             "1520 Sedgwick Ave, Bronx, NY 10453"));
+}
+
+/// <summary>The database works out the same key: supabase/tests/safety_test.sql reads this file too.</summary>
+public class SharedAddressKeyTests
+{
+    [Fact]
+    public void The_app_agrees_with_every_shared_case()
+    {
+        var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "address_cases.tsv"));
+        Assert.True(lines.Length >= 30);
+        Assert.All(lines, line =>
+        {
+            var parts = line.Split('\t');
+            Assert.Equal(parts[0], PropertyStore.AddressKey(parts[1]));
+        });
+    }
 }

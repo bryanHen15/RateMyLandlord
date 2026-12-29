@@ -38,11 +38,77 @@ create table if not exists public.review_reports (
     review_id   uuid not null references public.reviews (id) on delete cascade,
     reporter_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
     reason      text not null check (length(reason) between 1 and 200),
-    created_at  timestamptz not null default now(),
-    unique (review_id, reporter_id)
+    created_at  timestamptz not null default now()
 );
 
 create index if not exists reviews_property_key_idx on public.reviews (property_key);
+
+-- Sizes: every sync downloads these, so one account must not be able to make them huge.
+alter table public.properties drop constraint if exists properties_key_size;
+alter table public.properties add constraint properties_key_size check (length(address_key) <= 400);
+alter table public.reviews drop constraint if exists reviews_tags_shape;
+alter table public.reviews add constraint reviews_tags_shape check (
+    coalesce(array_ndims(tags), 1) = 1 and array_position(tags, null) is null
+    and length(array_to_string(tags, '')) <= 600);
+
+-- The key for a building, worked out from its address. It mirrors PropertyStore.AddressKey in the app; both are
+-- tested against supabase/tests/address_cases.tsv, so change them together. The app's own key is not trusted:
+-- "1 a st", "1 a st." and "1  a st" would otherwise be three buildings, each open to a new review.
+create or replace function public.address_key(a text) returns text language plpgsql immutable as $$
+declare
+    words text[];
+    w     text;
+    k     text;
+    i     int;
+    n     int;
+begin
+    words := regexp_split_to_array(btrim(regexp_replace(lower(a), '[^[:alnum:]]+', ' ', 'g')), ' ');
+    n := coalesce(array_length(words, 1), 0);
+    for i in 1 .. n loop
+        w := words[i];
+        if i > 1 and w ~ '^[0-9]+(st|nd|rd|th)$' then w := left(w, length(w) - 2); end if;
+        w := case
+            when w in ('av', 'ave') then 'avenue'
+            when w = 'blvd' then 'boulevard'
+            when w = 'ct' then 'court'
+            when w = 'dr' then 'drive'
+            when w = 'ln' then 'lane'
+            when w = 'pkwy' then 'parkway'
+            when w = 'pl' then 'place'
+            when w = 'rd' then 'road'
+            when w = 'st' then 'street'
+            when w = 'ter' then 'terrace'
+            when w = 'n' and i < n and words[i + 1] ~ '^[0-9]' then 'north'
+            when w = 's' and i < n and words[i + 1] ~ '^[0-9]' then 'south'
+            when w = 'e' and i < n and words[i + 1] ~ '^[0-9]' then 'east'
+            when w = 'w' and i < n and words[i + 1] ~ '^[0-9]' then 'west'
+            else w
+        end;
+        words[i] := w;
+    end loop;
+    k := array_to_string(words, ' ');
+
+    k := regexp_replace(k, ' (usa|united states)$', '');
+    -- A ZIP code goes only when a town or borough is there too.
+    if (btrim(split_part(a, ',', 2)) <> ''
+            and btrim(split_part(a, ',', 2)) !~* '^(n\.?\s?y\.?|n\.?\s?j\.?|new jersey|new york(?=\s*[0-9])|usa)?\s*([0-9]{5}(-[0-9]{4})?)?$')
+       or a ~* '\y(bronx|brooklyn|queens|manhattan|staten island)\y,?( ny| new york)?,? [0-9]{5}' then
+        if k ~ ' [^ ]+ [^ ]+ [0-9]{5}( [0-9]{4})?$' then
+            k := regexp_replace(k, ' [0-9]{5}( [0-9]{4})?$', '');
+        end if;
+    end if;
+    k := regexp_replace(k, ' new jersey$', ' nj');
+    k := regexp_replace(k, ' n ([jy])(?= [0-9]{5}|$)', ' n\1');
+    k := regexp_replace(k, ' ny$', '');
+    -- "Bronx, New York" and "Yonkers, New York" name the state; "350 5th Ave, New York" means Manhattan.
+    if k ~ ' (bronx|brooklyn|queens|manhattan|staten island) new york$' then
+        k := regexp_replace(k, ' new york$', '');
+    elsif k ~ '[^ ]+ [^ ]+ new york$' then
+        k := regexp_replace(k, ' new york$', '')
+             || case when position(',' in a) = 0 or btrim(split_part(a, ',', 2)) ~* '^new york' then ' manhattan' else '' end;
+    end if;
+    return k;
+end $$;
 
 -- Keep updated_at current.
 create or replace function public.touch_updated_at() returns trigger language plpgsql as $$
@@ -125,6 +191,17 @@ create trigger reviews_check_content before insert or update on public.reviews
 create or replace function public.check_property_content() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
+    -- An apartment or floor next to a review points at the person who wrote it. The app takes these off.
+    if tg_op = 'INSERT' or new.address is distinct from old.address then
+        if new.address !~ '^\s*[0-9]'
+           or new.address ~* '[,\s](apartment|apt|unit|suite|ste)(?![a-z])\.?\s*(no\.?\s*)?#?\s*([a-z-]*[0-9]|[a-z]{1,3}($|[^a-z0-9_-])|front|rear|basement|bsmt|penthouse|ground|upper|lower|left|right|garden|top|attic|cellar)'
+           or new.address ~ '#'
+           or new.address ~* ',\s*([0-9]{1,4}[a-z]{0,2}|[a-z]-?[0-9]{1,3}|rear|front|basement|penthouse|ph|(floor|fl)\.?\s*[0-9]{1,2})\s*(,|$)'
+           or new.address ~* '\y[0-9]{1,2}(st|nd|rd|th)\s+(floor|fl)\y'
+           or new.address ~* '\y(st|street|ave|av|avenue|road|rd|blvd|boulevard|place|pl|drive|dr|lane|ln|court|ct|terrace|ter|parkway|pkwy)\.?\s+[0-9]{1,3}[a-z]\s*(,|$)' then
+            raise exception 'Give the building''s street address, without an apartment or floor.' using errcode = 'check_violation';
+        end if;
+    end if;
     if public.content_problem(new.address || E'\n' || new.landlord) is not null then
         raise exception 'That building name or address is not allowed.' using errcode = 'check_violation';
     end if;
@@ -155,15 +232,25 @@ drop trigger if exists reviews_publish_time on public.reviews;
 create trigger reviews_publish_time before insert on public.reviews
     for each row execute function public.set_publish_time();
 
--- A new account can't flood the app.
+-- A new account can't flood the app. Posts are counted apart from the reviews, so deleting one doesn't
+-- give the attempt back. Only the last day is kept.
+create table if not exists public.post_log (
+    author_id uuid not null references auth.users (id) on delete cascade,
+    at        timestamptz not null default now()
+);
+create index if not exists post_log_author_idx on public.post_log (author_id);
+
 create or replace function public.limit_new_reviews() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
-    if auth.uid() is not null
-       and not exists (select 1 from public.reviews where id = new.id)
-       and (select count(*) from public.reviews
-            where author_id = auth.uid() and created_at > now() - interval '1 day') >= 5 then
-        raise exception 'You can post up to 5 reviews a day.' using errcode = 'check_violation';
+    if auth.uid() is not null and not exists (select 1 from public.reviews where id = new.id) then
+        -- One at a time per account, so requests sent together can't all slip under the limit.
+        perform pg_advisory_xact_lock(hashtextextended(auth.uid()::text, 0));
+        delete from post_log where author_id = auth.uid() and at <= now() - interval '1 day';
+        if (select count(*) from post_log where author_id = auth.uid()) >= 5 then
+            raise exception 'You can post up to 5 reviews a day.' using errcode = 'check_violation';
+        end if;
+        insert into post_log (author_id) values (auth.uid());
     end if;
     return new;
 end $$;
@@ -211,6 +298,35 @@ drop trigger if exists reviews_remember_removal on public.reviews;
 create trigger reviews_remember_removal after delete on public.reviews
     for each row execute function public.remember_removal();
 
+-- A deleted review's id is never used again: the moderation log and readers' blocks still point at it.
+create table if not exists public.deleted_review_ids (id uuid primary key);
+
+create or replace function public.retire_review_id() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+    insert into deleted_review_ids (id) values (old.id) on conflict do nothing;
+    return null;
+end $$;
+
+drop trigger if exists reviews_retire_id on public.reviews;
+create trigger reviews_retire_id after delete on public.reviews
+    for each row execute function public.retire_review_id();
+
+-- New words are a new review as far as reports, disputes and replies go.
+alter table public.reviews add column if not exists revision int not null default 1;
+
+create or replace function public.count_revision() returns trigger language plpgsql as $$
+begin
+    if row(new.pros, new.cons, new.tags) is distinct from row(old.pros, old.cons, old.tags) then
+        new.revision := old.revision + 1;
+    end if;
+    return new;
+end $$;
+
+drop trigger if exists reviews_count_revision on public.reviews;
+create trigger reviews_count_revision before update on public.reviews
+    for each row execute function public.count_revision();
+
 -- Saving a review -----------------------------------------------------------------
 
 -- The only way the app writes a review. It adds the building if needed and says nothing about whether it was
@@ -220,6 +336,7 @@ language plpgsql security definer set search_path = public as $$
 declare
     r        public.reviews;
     existing public.reviews;
+    building text;
 begin
     if auth.uid() is null or not exists (select 1 from rule_acceptances
                                          where user_id = auth.uid() and version >= rules_version()) then
@@ -229,7 +346,8 @@ begin
     select * into existing from reviews where id = r.id;
 
     if existing.id is not null then
-        if existing.author_id <> auth.uid() or existing.property_key is distinct from r.property_key then
+        -- The building never changes on an edit, whatever the app sends.
+        if existing.author_id <> auth.uid() then
             raise exception 'That review cannot be saved.' using errcode = 'insufficient_privilege';
         end if;
         update reviews set
@@ -241,12 +359,25 @@ begin
         return;
     end if;
 
-    if exists (select 1 from removed_reviews where author_id = auth.uid() and property_key = r.property_key) then
+    if exists (select 1 from deleted_review_ids where id = r.id) then
+        raise exception 'That review cannot be saved.' using errcode = 'insufficient_privilege';
+    end if;
+    building := public.address_key(p_address);
+    r.property_key := building;
+    if exists (select 1 from removed_reviews where author_id = auth.uid() and property_key = building) then
         raise exception 'A moderator removed your review of this building, so a new one can''t be posted.'
             using errcode = 'insufficient_privilege';
     end if;
-    insert into properties (address_key, address, landlord) values (r.property_key, p_address, p_landlord)
-        on conflict (address_key) do nothing;
+    -- The first review names the building. The name is taken again if every review of it is gone, and a
+    -- "not listed" placeholder gives way to a real company name.
+    insert into properties as p (address_key, address, landlord) values (building, p_address, p_landlord)
+        on conflict (address_key) do update set
+            address  = case when exists (select 1 from reviews x where x.property_key = p.address_key)
+                            then p.address else excluded.address end,
+            landlord = excluded.landlord
+        where not exists (select 1 from reviews x where x.property_key = p.address_key)
+           or (p.landlord in ('Landlord not registered', 'Landlord not listed', 'Private individual')
+               and excluded.landlord not in ('Landlord not registered', 'Landlord not listed', 'Private individual'));
     insert into reviews (id, property_key, maintenance, communication, habitability, lease_fairness, pros, cons,
                          tenancy_status, tags, would_rent_again, proof_type)
     values (r.id, r.property_key, r.maintenance, r.communication, r.habitability, r.lease_fairness,
@@ -291,11 +422,62 @@ create table if not exists public.disputes (
 
 alter table public.review_reports add column if not exists resolved_at timestamptz;
 
+-- One report and one dispute per person for each version of the text.
+alter table public.review_reports add column if not exists revision int not null default 1;
+alter table public.disputes add column if not exists revision int not null default 1;
+alter table public.review_reports drop constraint if exists review_reports_review_id_reporter_id_key;
+alter table public.disputes drop constraint if exists disputes_review_id_filed_by_key;
+create unique index if not exists review_reports_once on public.review_reports (review_id, reporter_id, revision);
+create unique index if not exists disputes_once on public.disputes (review_id, filed_by, revision);
+
+-- Stamps the version being complained about, and stops one account flooding the moderators.
+create or replace function public.stamp_complaint() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+    recent int;
+begin
+    new.revision := coalesce((select revision from reviews where id = new.review_id), 1);
+    if auth.uid() is not null then
+        perform pg_advisory_xact_lock(hashtextextended(auth.uid()::text, 0));
+        if tg_table_name = 'disputes' then
+            select count(*) into recent from disputes where filed_by = auth.uid() and created_at > now() - interval '1 day';
+            if recent >= 5 then raise exception 'You can send up to 5 disputes a day.' using errcode = 'check_violation'; end if;
+        else
+            select count(*) into recent from review_reports where reporter_id = auth.uid() and created_at > now() - interval '1 day';
+            if recent >= 20 then raise exception 'You can send up to 20 reports a day.' using errcode = 'check_violation'; end if;
+        end if;
+    end if;
+    return new;
+end $$;
+
+drop trigger if exists disputes_stamp on public.disputes;
+create trigger disputes_stamp before insert on public.disputes
+    for each row execute function public.stamp_complaint();
+drop trigger if exists review_reports_stamp on public.review_reports;
+create trigger review_reports_stamp before insert on public.review_reports
+    for each row execute function public.stamp_complaint();
+
 create table if not exists public.review_replies (
     review_id uuid primary key references public.reviews (id) on delete cascade,
     body      text not null check (length(body) between 1 and 2000),
     posted_at timestamptz not null default now()
 );
+
+-- A reply answers particular words. If the writer changes them, readers are told.
+alter table public.review_replies add column if not exists before_edit boolean not null default false;
+
+create or replace function public.mark_reply_before_edit() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+    if new.revision <> old.revision then
+        update review_replies set before_edit = true where review_id = new.id;
+    end if;
+    return null;
+end $$;
+
+drop trigger if exists reviews_mark_reply on public.reviews;
+create trigger reviews_mark_reply after update on public.reviews
+    for each row execute function public.mark_reply_before_edit();
 
 create or replace function public.require_moderator() returns void
 language plpgsql security definer set search_path = public as $$
@@ -418,8 +600,27 @@ begin
         raise exception 'The reply breaks the rules, or no reason was given.' using errcode = 'check_violation';
     end if;
     insert into review_replies (review_id, body) values (p_review, trim(p_body))
-        on conflict (review_id) do update set body = excluded.body, posted_at = now();
+        on conflict (review_id) do update set body = excluded.body, posted_at = now(), before_edit = false;
     insert into moderation_log (moderator, review_id, action, reason) values (auth.uid(), p_review, 'reply', p_reason);
+end $$;
+
+-- The first review of a building names its company. This puts a wrong name right.
+create or replace function public.set_landlord(p_review uuid, p_landlord text, p_reason text) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+    building text;
+    was      text;
+begin
+    perform require_moderator();
+    if coalesce(trim(p_landlord), '') = '' or coalesce(trim(p_reason), '') = '' then
+        raise exception 'Give the company name and a reason.' using errcode = 'check_violation';
+    end if;
+    select property_key into building from reviews where id = p_review;
+    select landlord into was from properties where address_key = building for update;
+    if was is null then raise exception 'No such review.' using errcode = 'no_data_found'; end if;
+    update properties set landlord = trim(p_landlord) where address_key = building;
+    insert into moderation_log (moderator, review_id, action, reason)
+    values (auth.uid(), p_review, 'set_landlord', p_reason || ' (was: ' || was || ')');
 end $$;
 
 create or replace function public.decide_dispute(p_dispute bigint, p_remove boolean, p_note text) returns void
@@ -519,10 +720,12 @@ alter table public.moderation_log   enable row level security;
 alter table public.disputes         enable row level security;
 alter table public.review_replies   enable row level security;
 alter table public.removed_reviews  enable row level security;
+alter table public.post_log         enable row level security;
+alter table public.deleted_review_ids enable row level security;
 
 drop policy if exists "accept rules" on public.rule_acceptances;
 create policy "accept rules" on public.rule_acceptances
-    for insert to authenticated with check (user_id = auth.uid());
+    for insert to authenticated with check (user_id = auth.uid() and version <= public.rules_version());
 drop policy if exists "read own acceptance" on public.rule_acceptances;
 create policy "read own acceptance" on public.rule_acceptances
     for select to authenticated using (user_id = auth.uid());
@@ -565,7 +768,7 @@ create policy "file reports" on public.review_reports
 
 revoke all on public.properties, public.reviews, public.review_reports, public.rule_acceptances,
     public.blocked_terms, public.moderators, public.moderation_log, public.disputes, public.review_replies,
-    public.removed_reviews
+    public.removed_reviews, public.post_log, public.deleted_review_ids
     from anon, authenticated;
 
 grant select (user_id, version), insert (version) on public.rule_acceptances to authenticated;
@@ -577,13 +780,13 @@ revoke all on function public.require_moderator(), public.moderate_review(uuid, 
     public.post_reply(uuid, text, text), public.decide_dispute(bigint, boolean, text),
     public.appeal_dispute(bigint, text), public.my_review_notices(), public.delete_my_account(),
     public.content_problem(text), public.is_published(uuid), public.save_review(text, text, jsonb), public.is_moderator(),
-    public.removed_by_moderators()
+    public.removed_by_moderators(), public.set_landlord(uuid, text, text), public.address_key(text)
     from public, anon, authenticated;
 grant execute on function public.moderate_review(uuid, text, text), public.moderation_queue(),
     public.post_reply(uuid, text, text), public.decide_dispute(bigint, boolean, text),
     public.appeal_dispute(bigint, text), public.my_review_notices(), public.delete_my_account(),
     public.is_published(uuid), public.save_review(text, text, jsonb), public.is_moderator(),
-    public.removed_by_moderators()
+    public.removed_by_moderators(), public.set_landlord(uuid, text, text)
     to authenticated;
 
 -- The app reads everyone's reviews through public_reviews below. It may delete its own.
@@ -605,7 +808,7 @@ create or replace view public.public_reviews with (security_barrier = true) as
            coalesce(r.author_id = auth.uid(), false) as is_mine,
            coalesce(r.author_id = auth.uid() and r.status = 'visible' and r.publish_at > now(), false) as is_waiting,
            coalesce(r.author_id = auth.uid() and r.status = 'hidden', false) as is_hidden,
-           p.body as reply
+           case when p.before_edit then 'Written before this review was edited: ' else '' end || p.body as reply
     from public.reviews r
     left join public.review_replies p on p.review_id = r.id
     where (r.status = 'visible' and r.publish_at <= now()) or r.author_id = auth.uid()
@@ -626,4 +829,5 @@ grant select on public.public_reviews, public.public_properties to authenticated
 --   select moderate_review('<review id>', 'hide', 'why');        -- or restore, verify, reject
 --   select decide_dispute(<number>, true, 'why');                -- true removes the review
 --   select post_reply('<review id>', 'the company''s words', 'how you checked who sent it');
+--   select set_landlord('<review id>', 'Right Company LLC', 'how you know');
 -- Make yourself a moderator from the app: insert into moderators values ('<your user id>');

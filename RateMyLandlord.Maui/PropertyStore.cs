@@ -49,6 +49,9 @@ public static class PropertyStore
     {
         RemoveMine(Properties);
         Save();
+        // Copies set aside when the file couldn't be read hold the same reviews.
+        foreach (var copy in Directory.GetFiles(Path.GetDirectoryName(DataPath)!, Path.GetFileName(DataPath) + ".corrupt-*"))
+            File.Delete(copy);
         Changed?.Invoke();
     }
 
@@ -171,10 +174,15 @@ public static class PropertyStore
         if (NamesTown(building))
             key = Trim(key, @"(?<= \S+ \S+) \d{5}( \d{4})?$");
         key = System.Text.RegularExpressions.Regex.Replace(key, " new jersey$", " nj");
+        key = System.Text.RegularExpressions.Regex.Replace(key, @" n ([jy])(?= \d{5}|$)", " n$1");
         key = Trim(key, " ny$");
-        // "Bronx, New York" names the state; "350 5th Ave, New York" means Manhattan.
+        // "Bronx, New York" and "Yonkers, New York" name the state; "350 5th Ave, New York" means Manhattan.
         key = Trim(key, @"(?<= (bronx|brooklyn|queens|manhattan|staten island)) new york$");
-        return System.Text.RegularExpressions.Regex.Replace(key, @"(?<= \S+ \S+) new york$", " manhattan");
+        if (!System.Text.RegularExpressions.Regex.IsMatch(key, @"(?<=\S+ \S+) new york$"))
+            return key;
+        var parts = building.Split(',', StringSplitOptions.TrimEntries);
+        var city = parts.Length == 1 || parts[1].StartsWith("new york", StringComparison.OrdinalIgnoreCase);
+        return Trim(key, " new york$") + (city ? " manhattan" : "");
 
         static string Trim(string text, string pattern) => System.Text.RegularExpressions.Regex.Replace(text, pattern, "");
     }

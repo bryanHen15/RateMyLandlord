@@ -89,4 +89,27 @@ public class CloudMergeTests
         Assert.False(string.IsNullOrEmpty(list[0].Reviews[0].Id));
         Assert.False(PropertyStore.EnsureIds(list));
     }
+
+    [Fact]
+    public void A_server_key_that_differs_from_the_apps_still_lands_on_the_same_listing()
+    {
+        var local = new List<LandlordProperty> { new("Landlord not registered", "10 Main St") };
+        CloudSync.Merge(local, [new CloudProperty("server-key", "10 Main St", "Acme")], [Remote("r1", key: "server-key")]);
+
+        var property = Assert.Single(local);
+        Assert.Equal("Acme", property.LandlordOrManager);
+        Assert.Equal("r1", Assert.Single(property.Reviews).Id);
+    }
+
+    [Fact]
+    public void One_unreadable_row_does_not_stop_the_others()
+    {
+        var rows = System.Text.Json.JsonSerializer.Deserialize<List<System.Text.Json.JsonElement>>(
+            """[{"id":"a","property_key":"k","tags":[["x"]]},{"id":"b","property_key":"k","tags":["Pests",null]}]""")!;
+
+        var review = Assert.Single(CloudSync.Readable<CloudReview>(rows));
+
+        Assert.Equal("b", review.Id);
+        Assert.Equal(["Pests"], review.ToReview().Tags);
+    }
 }

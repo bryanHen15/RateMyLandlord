@@ -27,6 +27,7 @@
     <Compile Include="..\RateMyLandlord.Maui\ReviewRules.cs" Link="App\ReviewRules.cs" />
     <Compile Include="..\RateMyLandlord.Maui\UserLists.cs" Link="App\UserLists.cs" />
     <None Include="..\supabase\tests\content_cases.tsv" Link="content_cases.tsv" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\supabase\tests\address_cases.tsv" Link="address_cases.tsv" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

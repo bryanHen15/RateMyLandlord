@@ -811,8 +811,10 @@ public partial class PropertyDetailPage : ContentPage
 
     private async Task ModerateAsync(TenantReview review)
     {
-        const string Reply = "Post company reply", Hide = "Remove review";
-        var choice = await DisplayActionSheetAsync("Moderate", "Cancel", null, Reply, Hide);
+        const string Reply = "Post company reply", Name = "Fix company name", Hide = "Remove review";
+        var choice = await DisplayActionSheetAsync("Moderate", "Cancel", null, Reply, Name, Hide);
+        if (choice == Name)
+            await ModeratorActions.FixLandlordAsync(this, review.Id!);
         if (choice == Reply)
             await ModeratorActions.PostReplyAsync(this, review.Id!);
         if (choice != Hide)
@@ -860,6 +862,10 @@ public partial class PropertyDetailPage : ContentPage
             {
                 await DisplayAlertAsync("Already disputed", "You've already disputed this review. See the About tab.", "OK");
             }
+            catch (ServerRefusal ex)
+            {
+                await DisplayAlertAsync("Couldn't send your dispute", ex.Message, "OK");
+            }
             catch (Exception)
             {
                 await DisplayAlertAsync("Couldn't send your dispute", "Check your internet connection and try again.", "OK");
@@ -883,6 +889,16 @@ public partial class PropertyDetailPage : ContentPage
                 report.Text = "🚩  Reported";
                 report.IsEnabled = false;
                 await DisplayAlertAsync("Thanks for letting us know", "A moderator will take a look.", "OK");
+            }
+            catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Conflict)
+            {
+                report.Text = "🚩  Reported";
+                report.IsEnabled = false;
+                await DisplayAlertAsync("Already reported", "You've already reported this review. A moderator will take a look.", "OK");
+            }
+            catch (ServerRefusal ex)
+            {
+                await DisplayAlertAsync("Couldn't send report", ex.Message, "OK");
             }
             catch (Exception)
             {
