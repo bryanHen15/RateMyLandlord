@@ -182,7 +182,7 @@ public static class PropertyStore
         const System.Text.RegularExpressions.RegexOptions any = System.Text.RegularExpressions.RegexOptions.IgnoreCase;
         var parts = address.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         return (parts.Length > 1 && !System.Text.RegularExpressions.Regex.IsMatch(parts[1],
-                   @"^(ny|nj|new jersey|usa)?\s*(\d{5}(-\d{4})?)?$", any))
+                   @"^(n\.?\s?y\.?|n\.?\s?j\.?|new jersey|new york(?=\s*\d)|usa)?\s*(\d{5}(-\d{4})?)?$", any))
             || System.Text.RegularExpressions.Regex.IsMatch(address,
                    @"\b(bronx|brooklyn|queens|manhattan|staten island)\b,?( ny| new york)?,? \d{5}", any);
     }

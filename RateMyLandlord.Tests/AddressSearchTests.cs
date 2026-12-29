@@ -104,6 +104,9 @@ public class AddressCollisionTests
     [InlineData("10 Main St Apt Rear")]
     [InlineData("10 Main St Ste 200")]
     [InlineData("10 Main St #4")]
+    [InlineData("10 Main St Apt Upper")]
+    [InlineData("10 Main St Apt Left")]
+    [InlineData("10 Main St Unit Garden")]
     public void Units_are_still_removed(string typed) =>
         Assert.Equal("10 Main St", PropertyStore.BuildingAddress(typed));
 
@@ -111,6 +114,9 @@ public class AddressCollisionTests
     [InlineData("10 Main St, NJ 07030", "10 Main St, NJ 07102")]
     [InlineData("10 Broadway, NY 10004", "10 Broadway, NY 11249")]
     [InlineData("10 Main St 07030", "10 Main St 07102")]
+    [InlineData("10 Main St, N.J. 07030", "10 Main St, N.J. 07102")]
+    [InlineData("10 Broadway, N.Y. 10004", "10 Broadway, N.Y. 11249")]
+    [InlineData("10 Broadway, New York 10004", "10 Broadway, New York 11249")]
     public void Without_a_town_the_zip_still_tells_buildings_apart(string one, string other) =>
         Assert.NotEqual(PropertyStore.AddressKey(one), PropertyStore.AddressKey(other));
 

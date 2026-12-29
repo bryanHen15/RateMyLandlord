@@ -229,7 +229,7 @@ public static class NycPublicRecords
     // a number, a few letters, or "rear"/"basement" and the like.
     internal static string CleanAddress(string address) =>
         Regex.Replace(address,
-            @"[,\s]+(?:(?:apartment|apt|unit|suite|ste)(?![a-z])\.?\s*#?\s*(?=[a-z-]*\d|[a-z]{1,3}(?![\w-])|front|rear|basement|bsmt|penthouse|ground)|#\s*)[\w-]+",
+            @"[,\s]+(?:(?:apartment|apt|unit|suite|ste)(?![a-z])\.?\s*#?\s*(?=[a-z-]*\d|[a-z]{1,3}(?![\w-])|front|rear|basement|bsmt|penthouse|ground|upper|lower|left|right|garden|top|attic|cellar)|#\s*)[\w-]+",
             "", RegexOptions.IgnoreCase).Trim();
 
     private static string? LeadingHouseNumber(string address)
