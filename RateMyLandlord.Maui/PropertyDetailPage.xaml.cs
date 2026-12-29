@@ -824,8 +824,10 @@ public partial class PropertyDetailPage : ContentPage
 
     private async Task ModerateAsync(TenantReview review)
     {
-        const string Reply = "Post company reply", Name = "Fix company name", Hide = "Remove review";
-        var choice = await DisplayActionSheetAsync("Moderate", "Cancel", null, Reply, Name, Hide);
+        const string Reply = "Post company reply", Name = "Fix company name", Stop = "Stop this writer posting", Hide = "Remove review";
+        var choice = await DisplayActionSheetAsync("Moderate", "Cancel", null, Reply, Name, Stop, Hide);
+        if (choice == Stop)
+            await ModeratorActions.BlockWriterAsync(this, review.Id!);
         if (choice == Name)
             await ModeratorActions.FixLandlordAsync(this, review.Id!);
         if (choice == Reply)

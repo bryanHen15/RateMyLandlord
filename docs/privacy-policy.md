@@ -1,6 +1,6 @@
 # Building Rater: Privacy Policy
 
-_Draft, last updated December 28, 2026. Review it (ideally with a lawyer) and host it at a public URL before submitting to the app stores._
+_Draft, last updated December 29, 2026. Review it (ideally with a lawyer) and host it at a public URL before submitting to the app stores._
 
 Building Rater helps renters look up buildings and management companies and share reviews of where they've lived.
 
@@ -13,6 +13,8 @@ Building Rater helps renters look up buildings and management companies and shar
 **An anonymous account ID (only when shared reviews are on).** The app signs in anonymously so you can edit or delete your own reviews. We don't ask for your name, email or phone number. The ID and its sign-in tokens are kept in your device's secure storage.
 
 **Proof-of-residence documents.** The app does not currently ask for any. If document checking is added later, this policy will be updated first.
+
+**Limits and blocks.** To stop flooding, we keep the time of each new review you post for one day. If a moderator turns posting off for an account that abused the app, we keep that account's ID on a block list until the account is deleted. We also keep the ID numbers of deleted reviews (not who wrote them) so they can't be reused.
 
 **Rules you accepted.** Which version of the review rules you agreed to, and when, with your anonymous ID.
 

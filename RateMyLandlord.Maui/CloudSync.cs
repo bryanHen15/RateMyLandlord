@@ -348,6 +348,10 @@ public static class CloudSync
     public static Task PostReplyAsync(string reviewId, string body, string howChecked) =>
         CallAsync("post_reply", new { p_review = reviewId, p_body = body, p_reason = howChecked });
 
+    /// <summary>Stops the account that wrote this review from posting. The moderator never learns who it is.</summary>
+    public static Task BlockWriterAsync(string reviewId, string reason) =>
+        CallAsync("set_author_block", new { p_review = reviewId, p_block = true, p_reason = reason });
+
     /// <summary>Corrects the company name the first review gave a building.</summary>
     public static Task SetLandlordAsync(string reviewId, string landlord, string reason) =>
         CallAsync("set_landlord", new { p_review = reviewId, p_landlord = landlord, p_reason = reason });

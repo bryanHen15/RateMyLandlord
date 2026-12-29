@@ -121,6 +121,22 @@ public class ModerationPage : ContentPage
 /// <summary>Actions a moderator can take from the queue or from a building page.</summary>
 public static class ModeratorActions
 {
+    public static async Task BlockWriterAsync(Page page, string reviewId)
+    {
+        var reason = await page.DisplayPromptAsync("Stop this writer posting",
+            "For abuse or spam. Their other reviews stay until removed one by one. Why? Kept in the log.", "Stop", "Cancel", maxLength: 500);
+        if (string.IsNullOrWhiteSpace(reason)) return;
+        try
+        {
+            await CloudSync.BlockWriterAsync(reviewId, reason.Trim());
+            await page.DisplayAlertAsync("Done", "That account can't post, report or dispute. To undo it, use the database dashboard.", "OK");
+        }
+        catch (Exception)
+        {
+            await page.DisplayAlertAsync("Not done", "Check your connection, and that the database has the latest setup.", "OK");
+        }
+    }
+
     public static async Task FixLandlordAsync(Page page, string reviewId)
     {
         var name = await page.DisplayPromptAsync("Fix company name", "The company or building name for this address. Never a person's name.",

@@ -138,4 +138,27 @@ select test.fails('select * from post_log', '42501');
 select test.fails('select * from deleted_review_ids', '42501');
 select test.fails($q$select address_key('1 a st')$q$, '42501');
 reset role;
+-- A moderator can stop an abusive account without learning who it is; nobody else can.
+set role authenticated;
+select test.as_user(11);
+insert into rule_acceptances (version) values (1);
+select test.save(60, '60 Pine St, Bronx');
+reset role;
+select test.publish();
+set role authenticated;
+select test.as_user(1);
+select test.fails($q$select set_author_block(test.id(60)::uuid, true, 'x')$q$, '42501');
+select test.fails($q$select * from blocked_authors$q$, '42501');
+select test.as_user(12);
+select test.fails($q$select set_author_block(test.id(60)::uuid, true, '')$q$, '23514');
+select set_author_block(test.id(60)::uuid, true, 'spam');
+select test.as_user(11);
+select test.fails($q$select test.save(61, '61 Pine St, Bronx')$q$, '42501');
+select test.fails($q$select test.save(60, '60 Pine St, Bronx', '{"pros": "changed"}')$q$, '42501');
+select test.fails($q$insert into review_reports (review_id, reason) values (test.id(40)::uuid, 'Spam')$q$, '42501');
+delete from reviews where id = test.id(60)::uuid;   -- taking your own words down is still allowed
+select test.as_user(12);
+reset role;
+do $$ begin assert (select count(*) from moderation_log where action = 'block_writer') = 1; end $$;
+
 \echo PASS: flooding and take-over checks

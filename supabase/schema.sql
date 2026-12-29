@@ -356,6 +356,7 @@ begin
                                          where user_id = auth.uid() and version >= rules_version()) then
         raise exception 'Accept the review rules before posting.' using errcode = 'insufficient_privilege';
     end if;
+    perform public.require_not_blocked();
     r := jsonb_populate_record(null::public.reviews, p_review);
     select * into existing from reviews where id = r.id;
 
@@ -450,6 +451,7 @@ declare
 begin
     new.revision := coalesce((select revision from reviews where id = new.review_id), 1);
     if auth.uid() is not null then
+        perform public.require_not_blocked();
         perform pg_advisory_xact_lock(hashtextextended(auth.uid()::text, 0));
         if tg_table_name = 'disputes' then
             select count(*) into recent from disputes where filed_by = auth.uid() and created_at > now() - interval '1 day';
@@ -634,6 +636,48 @@ begin
     insert into moderation_log (moderator, review_id, action, reason)
     values (auth.uid(), p_review, 'set_landlord', p_reason || ' (was: ' || was || ')');
 end $$;
+
+-- Stopping an abusive account (App Store guideline 1.2 asks for this). Moderators act on a review and never
+-- learn who wrote it. What it already posted stays unless removed one by one: taking it all down at once
+-- would show the world which reviews share a writer.
+create table if not exists public.blocked_authors (
+    user_id    uuid primary key references auth.users (id) on delete cascade,
+    blocked_at timestamptz not null default now()
+);
+alter table public.blocked_authors enable row level security;
+revoke all on public.blocked_authors from public, anon, authenticated;
+
+create or replace function public.set_author_block(p_review uuid, p_block boolean, p_reason text) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+    who uuid;
+begin
+    perform require_moderator();
+    if p_block is null or coalesce(trim(p_reason), '') = '' then
+        raise exception 'Give a reason.' using errcode = 'check_violation';
+    end if;
+    select author_id into who from reviews where id = p_review;
+    if who is null then raise exception 'No such review.' using errcode = 'no_data_found'; end if;
+    if p_block then
+        insert into blocked_authors (user_id) values (who) on conflict do nothing;
+    else
+        delete from blocked_authors where user_id = who;
+    end if;
+    insert into moderation_log (moderator, review_id, action, reason)
+    values (auth.uid(), p_review, case when p_block then 'block_writer' else 'unblock_writer' end, p_reason);
+end $$;
+revoke all on function public.set_author_block(uuid, boolean, text) from public, anon;
+grant execute on function public.set_author_block(uuid, boolean, text) to authenticated;
+
+create or replace function public.require_not_blocked() returns void
+language plpgsql security definer set search_path = public as $$
+begin
+    if exists (select 1 from blocked_authors where user_id = auth.uid()) then
+        raise exception 'Posting is turned off for this account. Email buildingrater.support@gmail.com if you think that is a mistake.'
+            using errcode = 'insufficient_privilege';
+    end if;
+end $$;
+revoke all on function public.require_not_blocked() from public, anon, authenticated;
 
 create or replace function public.decide_dispute(p_dispute bigint, p_remove boolean, p_note text) returns void
 language plpgsql security definer set search_path = public as $$
