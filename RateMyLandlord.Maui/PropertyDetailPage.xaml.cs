@@ -87,10 +87,7 @@ public partial class PropertyDetailPage : ContentPage
         await OpenLandlordAsync(_property.LandlordOrManager);
 
     /// <summary>False for the placeholders used when a building was looked up but the records name no landlord.</summary>
-    private bool HasKnownLandlord =>
-        !string.IsNullOrWhiteSpace(_property.LandlordOrManager) &&
-        !_property.LandlordOrManager.Equals("Landlord not registered", StringComparison.OrdinalIgnoreCase) &&
-        !IsUnknownNewJerseyLandlord;
+    private bool HasKnownLandlord => !PropertyStore.IsPlaceholderLandlord(_property.LandlordOrManager);
 
     private bool IsUnknownNewJerseyLandlord =>
         _property.LandlordOrManager.Equals(NjPublicRecords.UnknownLandlord, StringComparison.OrdinalIgnoreCase);
@@ -121,7 +118,11 @@ public partial class PropertyDetailPage : ContentPage
                 ? AddressRegion.IsNewJersey(_property.PropertyAddress)
                     ? "No tenant reviews yet."
                     : "No tenant reviews yet. See their other NYC buildings and violation history."
-                : $"{others} other propert{(others == 1 ? "y" : "ies")} on Rate My Landlord · no reviews yet"
+                : $"{others} other propert{(others == 1 ? "y" : "ies")} on Building Rater · no reviews yet"
+            : !combined.HasScore
+            ? $"{RatingUi.Plural(combined.ReviewCount, "review")}" +
+              (others > 0 ? $" at {theirs.Count} properties" : "") +
+              $" · score after {RatingSummary.MinReviewsForScore} · see all their buildings"
             : $"★ {RatingUi.Format(combined.OverallAverage)} {RatingUi.Verdict(combined.OverallAverage).ToLowerInvariant()} across " +
               $"{RatingUi.Plural(combined.ReviewCount, "review")}" +
               (others > 0 ? $" at {theirs.Count} properties" : "") + " · see all their buildings";
@@ -315,6 +316,8 @@ public partial class PropertyDetailPage : ContentPage
                     $"{role}: {name}", "Opens the landlord's page");
                 row.Add(link);
             }
+            if (reg.HasIndividual)
+                row.Add(RatingUi.Muted("A private individual is also registered. We don't show people's names.", 13));
             PublicRecordsContainer.Add(row);
         }
 
@@ -368,7 +371,7 @@ public partial class PropertyDetailPage : ContentPage
     private static View RedFlagsSection(TenantRedFlags f, bool lotWide)
     {
         var stack = new VerticalStackLayout { Spacing = 6 };
-        stack.Add(new Label { Text = "Red flags to check", FontSize = 13, FontFamily = "OpenSansSemibold" });
+        stack.Add(new Label { Text = "Court, eviction and bedbug records", FontSize = 13, FontFamily = "OpenSansSemibold" });
 
         void Row(string emoji, string text, Color color)
         {
@@ -455,7 +458,7 @@ public partial class PropertyDetailPage : ContentPage
         {
             await Share.Default.RequestAsync(new ShareTextRequest
             {
-                Title = $"Rate My Landlord: {_property.PropertyAddress}",
+                Title = $"Building Rater: {_property.PropertyAddress}",
                 Text = ShareText.ForBuilding(_property, _report, _njReport)
             });
         }
@@ -478,6 +481,11 @@ public partial class PropertyDetailPage : ContentPage
                 "Continue", "Cancel", "e.g. Oakwood Property Group", maxLength: 200);
             if (string.IsNullOrWhiteSpace(name))
                 return;
+            if (ReviewRules.Problem(name) is { } problem)
+            {
+                await DisplayAlertAsync("One thing to change", ReviewRules.Message(problem), "OK");
+                return;
+            }
             _property.LandlordOrManager = name.Trim();
             RenderDetails();
         }
@@ -498,11 +506,13 @@ public partial class PropertyDetailPage : ContentPage
     {
         var summary = _property.GetSummary();
 
-        ScoreLabel.Text = summary.ReviewCount == 0 ? "—" : RatingUi.Format(summary.OverallAverage);
+        ScoreLabel.Text = summary.HasScore ? RatingUi.Format(summary.OverallAverage) : "—";
         ScoreLabel.TextColor = RatingUi.ColorFor(summary.OverallAverage);
         VerdictLabel.Text = RatingUi.Verdict(summary.OverallAverage);
         VerdictLabel.TextColor = RatingUi.ColorFor(summary.OverallAverage);
-        ReviewCountLabel.Text = summary.ReviewCount == 0 ? "No reviews yet" : $"out of 5 • {RatingUi.Plural(summary.ReviewCount, "review")}";
+        ReviewCountLabel.Text = summary.ReviewCount == 0 ? "No reviews yet"
+            : summary.HasScore ? $"out of 5 • {RatingUi.Plural(summary.ReviewCount, "review")}"
+            : $"{summary.ReviewCount} of {RatingSummary.MinReviewsForScore} reviews for a score";
 
         BreakdownContainer.Children.Clear();
         if (summary.ReviewCount == 0)
@@ -516,20 +526,29 @@ public partial class PropertyDetailPage : ContentPage
         var parts = new List<string>();
         if (current > 0) parts.Add($"{current} current");
         if (former > 0) parts.Add($"{former} former");
+        var lead = summary.HasScore ? "Based on" : "So far:";
         TenancyMixLabel.Text = parts.Count == 0
-            ? $"Based on {RatingUi.Plural(summary.ReviewCount, "tenant review")}"
-            : $"Based on {string.Join(" and ", parts)} tenant{(current + former == 1 ? "" : "s")}" +
+            ? $"{lead} {RatingUi.Plural(summary.ReviewCount, "tenant review")}"
+            : $"{lead} {string.Join(" and ", parts)} tenant{(current + former == 1 ? "" : "s")}" +
               (current + former < summary.ReviewCount ? $" (+{summary.ReviewCount - current - former} more)" : "");
 
         if (summary.WouldRentAgainShare is { } share)
             TenancyMixLabel.Text += $"\n{(share >= 0.5 ? "👍" : "👎")} {share:P0} would rent here again";
-        if (summary.VerifiedCount > 0)
+        if (summary.HasScore && summary.VerifiedCount > 0)
             TenancyMixLabel.Text += $"\n✓ {summary.VerifiedCount} of {summary.ReviewCount} from verified tenants, which count double";
 
-        BreakdownContainer.Add(RatingUi.CategoryBar("🔧  Maintenance", summary.MaintenanceAvg));
-        BreakdownContainer.Add(RatingUi.CategoryBar("💬  Communication", summary.CommunicationAvg));
-        BreakdownContainer.Add(RatingUi.CategoryBar("🏠  Habitability", summary.HabitabilityAvg));
-        BreakdownContainer.Add(RatingUi.CategoryBar("📄  Lease fairness", summary.LeaseFairnessAvg));
+        if (summary.HasScore)
+        {
+            BreakdownContainer.Add(RatingUi.CategoryBar("🔧  Maintenance", summary.MaintenanceAvg));
+            BreakdownContainer.Add(RatingUi.CategoryBar("💬  Communication", summary.CommunicationAvg));
+            BreakdownContainer.Add(RatingUi.CategoryBar("🏠  Habitability", summary.HabitabilityAvg));
+            BreakdownContainer.Add(RatingUi.CategoryBar("📄  Lease fairness", summary.LeaseFairnessAvg));
+        }
+        else
+        {
+            BreakdownContainer.Add(RatingUi.Muted(
+                $"A score and category ratings appear after {RatingSummary.MinReviewsForScore} reviews.", 13));
+        }
 
         if (summary.TopTags is { Count: > 0 } tags)
         {
@@ -566,12 +585,26 @@ public partial class PropertyDetailPage : ContentPage
         var ordered = _property.Reviews
             .Select((review, index) => (review, index))
             .Where(x => !_verifiedOnly || x.review.IsVerified)
+            .Where(x => x.review.IsMine || !UserLists.IsHidden(x.review.Id))
             .OrderByDescending(x => x.review.IsVerified) // verified tenants first, then newest
             .ThenByDescending(x => x.review.SubmittedOn ?? DateTime.MinValue)
             .ThenByDescending(x => x.index);
 
         foreach (var (review, _) in ordered)
             ReviewsContainer.Add(BuildReviewCard(review));
+
+        var blocked = _property.Reviews.Where(r => !r.IsMine && UserLists.IsHidden(r.Id)).Select(r => r.Id!).ToList();
+        if (blocked.Count > 0)
+        {
+            var show = new Button { Text = $"{RatingUi.Plural(blocked.Count, "blocked review")} · Unblock", Style = RatingUi.Style("Chip"), HorizontalOptions = LayoutOptions.Center };
+            show.Clicked += (_, _) =>
+            {
+                foreach (var id in blocked)
+                    UserLists.SetHidden(id, false);
+                RenderDetails();
+            };
+            ReviewsContainer.Add(show);
+        }
     }
 
     private View BuildReviewCard(TenantReview r)
@@ -605,8 +638,16 @@ public partial class PropertyDetailPage : ContentPage
                 : RatingUi.Pill("👎 Wouldn't rent again", RatingUi.Poor, "PoorTintLight", "PoorTintDark"));
         if (r.Verification == VerificationStatus.Verified)
             pills.Add(RatingUi.Pill("✓ Verified tenant", RatingUi.Good, "GoodTintLight", "GoodTintDark"));
+#if DEBUG // nothing checks documents yet, so release builds don't promise a check
         else if (r.Verification == VerificationStatus.Pending)
             pills.Add(RatingUi.Pill("⏳ Verification pending", RatingUi.Okay, "OkayTintLight", "OkayTintDark"));
+#endif
+        if (CloudSync.IsEnabled && r.IsMine && !r.Synced)
+            pills.Add(RatingUi.Pill("⚠️ Not shared yet", RatingUi.Okay, "OkayTintLight", "OkayTintDark"));
+        if (r.IsWaiting)
+            pills.Add(RatingUi.Pill("⏳ Public within 2 days", RatingUi.Okay, "OkayTintLight", "OkayTintDark"));
+        if (r.IsHidden)
+            pills.Add(RatingUi.Pill("Removed by a moderator", RatingUi.Poor, "PoorTintLight", "PoorTintDark"));
         foreach (var pill in pills.Children.OfType<View>())
             pill.Margin = new Thickness(0, 0, 6, 4);
         who.Add(pills);
@@ -614,7 +655,7 @@ public partial class PropertyDetailPage : ContentPage
         var starsRow = new HorizontalStackLayout { Spacing = 8 };
         starsRow.Add(RatingUi.StarsLabel(r.OverallScore, 14));
         if (r.SubmittedOn is { } date)
-            starsRow.Add(RatingUi.Muted(date.ToString("MMM d, yyyy"), 13));
+            starsRow.Add(RatingUi.Muted(date.ToString("MMM yyyy"), 13));
         who.Add(starsRow);
 
         var header = new Grid
@@ -663,6 +704,9 @@ public partial class PropertyDetailPage : ContentPage
         if (!string.IsNullOrWhiteSpace(r.Cons))
             stack.Add(Callout("⚠️  Watch out for", r.Cons, RatingUi.Poor, "PoorTintLight", "PoorTintDark"));
 
+        if (!string.IsNullOrWhiteSpace(r.Reply))
+            stack.Add(Callout("🏢  Reply from the company", r.Reply, RatingUi.Brand, "PrimaryTint", "PrimaryTintDark"));
+
 #if DEBUG
         // Until the backend exists there is no moderator, so debug builds let you play one.
         if (r.Verification == VerificationStatus.Pending)
@@ -671,8 +715,8 @@ public partial class PropertyDetailPage : ContentPage
 
         if (r.IsMine)
             stack.Add(BuildOwnerActions(r));
-        else if (CloudSync.IsEnabled)
-            stack.Add(BuildReportAction(r));
+        else
+            stack.Add(BuildReaderActions(r));
 
         return RatingUi.Card(stack);
     }
@@ -688,25 +732,145 @@ public partial class PropertyDetailPage : ContentPage
                 return;
             try
             {
-                await CloudSync.DeleteAsync(review);
+                await CloudSync.DeleteAsync(review, () => PropertyStore.DeleteReview(_property, review));
             }
             catch (Exception)
             {
                 await DisplayAlertAsync("Couldn't delete", "Check your internet connection and try again.", "OK");
                 return;
             }
-            PropertyStore.DeleteReview(_property, review);
             RenderDetails();
         };
         var row = new HorizontalStackLayout { Spacing = 8, HorizontalOptions = LayoutOptions.End };
+        if (review.IsHidden && CloudSync.IsEnabled)
+        {
+            var appeal = new Button { Text = "⚖️  Appeal", Style = RatingUi.Style("Chip") };
+            appeal.Clicked += async (_, _) => await AppealRemovalAsync(review);
+            row.Add(appeal);
+        }
         row.Add(edit);
         row.Add(delete);
         return row;
     }
 
+    private async Task AppealRemovalAsync(TenantReview review)
+    {
+        try
+        {
+            var notice = (await CloudSync.MyNoticesAsync()).FirstOrDefault(n => n.ReviewId == review.Id && n.CanAppeal);
+            if (notice is null)
+            {
+                await DisplayAlertAsync("Nothing to appeal", "There is no open decision to appeal for this review.", "OK");
+                return;
+            }
+            var text = await DisplayPromptAsync("Appeal the removal", $"The moderator wrote: {notice.Note}\n\nWhy should it go back up?",
+                "Send", "Cancel", maxLength: 2000);
+            if (string.IsNullOrWhiteSpace(text))
+                return;
+            await CloudSync.AppealAsync(notice.DisputeId, text);
+            await DisplayAlertAsync("Appeal sent", "A moderator will look again. This is the only appeal for this decision.", "OK");
+        }
+        catch (Exception)
+        {
+            await DisplayAlertAsync("Couldn't send your appeal", "Write at least a sentence, check your connection and try again.", "OK");
+        }
+    }
+
+    /// <summary>What a reader can do with someone else's review.</summary>
+    private View BuildReaderActions(TenantReview review)
+    {
+        var row = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap, JustifyContent = Microsoft.Maui.Layouts.FlexJustify.End };
+        if (CloudSync.IsEnabled)
+        {
+            row.Add(BuildReportAction(review));
+            row.Add(BuildDisputeAction(review));
+        }
+
+        var block = new Button { Text = "🚫  Block reviewer", Style = RatingUi.Style("Chip"), IsVisible = review.Id is not null };
+        block.Clicked += async (_, _) =>
+        {
+            if (!await DisplayAlertAsync("Block this reviewer?",
+                    "You won't see what they wrote about this building. The app can't block their other reviews without revealing which ones they wrote. The score still counts it.",
+                    "Block", "Cancel"))
+                return;
+            UserLists.SetHidden(review.Id!, true);
+            RenderDetails();
+        };
+        row.Add(block);
+
+        if (CloudSync.IsModerator && review.Id is not null)
+        {
+            var moderate = new Button { Text = "🛡  Moderate", Style = RatingUi.Style("Chip") };
+            moderate.Clicked += async (_, _) => await ModerateAsync(review);
+            row.Add(moderate);
+        }
+        foreach (var child in row.Children.OfType<View>())
+            child.Margin = new Thickness(8, 0, 0, 6);
+        return row;
+    }
+
+    private async Task ModerateAsync(TenantReview review)
+    {
+        const string Reply = "Post company reply", Hide = "Remove review";
+        var choice = await DisplayActionSheetAsync("Moderate", "Cancel", null, Reply, Hide);
+        if (choice == Reply)
+            await ModeratorActions.PostReplyAsync(this, review.Id!);
+        if (choice != Hide)
+            return;
+        var reason = await DisplayPromptAsync("Remove review", "Which rule does it break? Kept in the log. You can restore it from About, Moderation.", "Remove", "Cancel", maxLength: 500);
+        if (string.IsNullOrWhiteSpace(reason))
+            return;
+        try
+        {
+            await CloudSync.ModerateAsync(review.Id!, "hide", reason.Trim());
+            await CloudSync.SyncAsync();
+        }
+        catch (Exception)
+        {
+            await DisplayAlertAsync("Not removed", "If this review has an open dispute, decide it from About, Moderation. Otherwise check your connection.", "OK");
+        }
+    }
+
+    private View BuildDisputeAction(TenantReview review)
+    {
+        var dispute = new Button { Text = "⚖️  Dispute", Style = RatingUi.Style("Chip") };
+        dispute.Clicked += async (_, _) =>
+        {
+            const string Rented = "I rented here", Manage = "I own or manage this building", Neither = "Neither";
+            var who = await DisplayActionSheetAsync("How are you connected to this building?", "Cancel", null, Rented, Manage, Neither);
+            if (who is not (Rented or Manage or Neither))
+                return;
+            var reason = await DisplayPromptAsync("Dispute this review", "What is wrong with it? Only moderators see this.",
+                "Send", "Cancel", maxLength: 2000);
+            if (string.IsNullOrWhiteSpace(reason))
+                return;
+            if (reason.Trim().Length < 10)
+            {
+                await DisplayAlertAsync("A little more", "Explain it in a sentence or two.", "OK");
+                return;
+            }
+            try
+            {
+                await CloudSync.DisputeAsync(review, who == Rented ? "renter" : who == Manage ? "owner_or_manager" : "other", reason.Trim());
+                dispute.Text = "⚖️  Disputed";
+                dispute.IsEnabled = false;
+                await DisplayAlertAsync("Dispute received", "A moderator will decide. You can see the result on the About tab.", "OK");
+            }
+            catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Conflict)
+            {
+                await DisplayAlertAsync("Already disputed", "You've already disputed this review. See the About tab.", "OK");
+            }
+            catch (Exception)
+            {
+                await DisplayAlertAsync("Couldn't send your dispute", "Check your internet connection and try again.", "OK");
+            }
+        };
+        return dispute;
+    }
+
     private View BuildReportAction(TenantReview review)
     {
-        var report = new Button { Text = "🚩  Report", Style = RatingUi.Style("Chip"), HorizontalOptions = LayoutOptions.End };
+        var report = new Button { Text = "🚩  Report", Style = RatingUi.Style("Chip") };
         report.Clicked += async (_, _) =>
         {
             var reason = await DisplayActionSheetAsync("Why are you reporting this review?", "Cancel", null,
@@ -787,7 +951,8 @@ public partial class PropertyDetailPage : ContentPage
     private void RenderOtherProperties()
     {
         OtherPropertiesContainer.Children.Clear();
-        var others = PropertyStore.OtherPropertiesBy(_property);
+        // Placeholders like "Landlord not registered" are not one landlord, so never group buildings by them.
+        var others = HasKnownLandlord ? PropertyStore.OtherPropertiesBy(_property) : [];
         OtherPropertiesHeader.IsVisible = others.Count > 0;
         OtherPropertiesHeader.Text = $"More from {_property.LandlordOrManager}";
 

@@ -20,6 +20,65 @@ public static class UserLists
     private static List<BuildingRef>? _saved;
     private static List<BuildingRef>? _recent;
 
+    private const string HiddenKey = "hidden_reviews";
+    private const string RulesKey = "accepted_rules_version";
+
+    /// <summary>The version of the review rules this person has agreed to, or 0.</summary>
+    public static int AcceptedRules
+    {
+        get
+        {
+            try { return Preferences.Default.Get(RulesKey, 0); }
+            catch (Exception) { return 0; }
+        }
+        set
+        {
+            try { Preferences.Default.Set(RulesKey, value); }
+            catch (Exception) { /* ask again next time */ }
+        }
+    }
+
+    private static HashSet<string>? _hidden;
+
+    /// <summary>Reviews this person chose not to see. Only their screen changes: scores still count them.</summary>
+    private static HashSet<string> Hidden
+    {
+        get
+        {
+            if (_hidden is not null) return _hidden;
+            try { _hidden = [.. Preferences.Default.Get(HiddenKey, "").Split(',', StringSplitOptions.RemoveEmptyEntries)]; }
+            catch (Exception) { _hidden = []; }
+            return _hidden;
+        }
+    }
+
+    public static bool IsHidden(string? reviewId) => reviewId is not null && Hidden.Contains(reviewId);
+
+    public static void SetHidden(string reviewId, bool hidden)
+    {
+        if (hidden) Hidden.Add(reviewId);
+        else Hidden.Remove(reviewId);
+        try { Preferences.Default.Set(HiddenKey, string.Join(',', Hidden)); }
+        catch (Exception) { /* keep working in memory */ }
+    }
+
+    /// <summary>Part of deleting the account: forget everything kept about this person on the device.</summary>
+    public static void ClearAll()
+    {
+        _saved = [];
+        _recent = [];
+        _hidden = [];
+        AcceptedRules = 0;
+        try
+        {
+            Preferences.Default.Remove(SavedKey);
+            Preferences.Default.Remove(RecentKey);
+            Preferences.Default.Remove(HiddenKey);
+        }
+        catch (Exception) { /* nothing stored */ }
+        Changed?.Invoke();
+    }
+
     /// <summary>Raised when either list changes, so open pages can refresh.</summary>
     public static event Action? Changed;
 

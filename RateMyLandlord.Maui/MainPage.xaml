@@ -16,14 +16,14 @@
                     <HorizontalStackLayout Spacing="10" Margin="0,0,0,6">
                         <Border WidthRequest="32" HeightRequest="32" StrokeThickness="0" StrokeShape="RoundRectangle 9"
                                 BackgroundColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
-                                SemanticProperties.Description="Rate My Landlord logo">
+                                SemanticProperties.Description="Building Rater logo">
                             <Label Text="⌂" FontSize="20" FontFamily="OpenSansSemibold" HorizontalOptions="Center" VerticalOptions="Center"
                                    TextColor="{AppThemeBinding Light=White, Dark={StaticResource PrimaryDarkText}}" />
                         </Border>
-                        <Label Text="Rate My Landlord" FontSize="17" FontFamily="OpenSansSemibold" VerticalOptions="Center" />
+                        <Label Text="Building Rater" FontSize="17" FontFamily="OpenSansSemibold" VerticalOptions="Center" />
                     </HorizontalStackLayout>
 
-                    <Label Text="Know your landlord before you sign." Style="{StaticResource HeroTitle}" />
+                    <Label Text="Know your building before you sign." Style="{StaticResource HeroTitle}" />
                     <Label Text="Real reviews from renters, next to public records for New York City and New Jersey."
                            Style="{StaticResource HeroSubtitle}" />
 

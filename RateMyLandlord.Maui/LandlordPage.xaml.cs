@@ -69,14 +69,16 @@ public partial class LandlordPage : ContentPage
         var summary = combined.GetSummary();
 
         // Hero score card
-        ScoreLabel.Text = summary.ReviewCount == 0 ? "—" : RatingUi.Format(summary.OverallAverage);
+        ScoreLabel.Text = summary.HasScore ? RatingUi.Format(summary.OverallAverage) : "—";
         ScoreLabel.TextColor = RatingUi.ColorFor(summary.OverallAverage);
         VerdictLabel.Text = RatingUi.Verdict(summary.OverallAverage);
         VerdictLabel.TextColor = RatingUi.ColorFor(summary.OverallAverage);
         var reviewedCount = listed.Count(p => p.Reviews.Count > 0);
         ScoreCaptionLabel.Text = summary.ReviewCount == 0
             ? "No tenant reviews yet"
-            : $"{RatingUi.Plural(summary.ReviewCount, "review")} · {reviewedCount} propert{(reviewedCount == 1 ? "y" : "ies")}";
+            : summary.HasScore
+            ? $"{RatingUi.Plural(summary.ReviewCount, "review")} · {reviewedCount} propert{(reviewedCount == 1 ? "y" : "ies")}"
+            : $"{RatingUi.Plural(summary.ReviewCount, "review")} · score after {RatingSummary.MinReviewsForScore}";
 
         // "What tenants say" card
         TenantContainer.Children.Clear();
@@ -95,14 +97,17 @@ public partial class LandlordPage : ContentPage
         {
             var reviewed = listed.Count(p => p.Reviews.Count > 0);
             var sub = $"Combined from {RatingUi.Plural(summary.ReviewCount, "review")} across {reviewed} propert{(reviewed == 1 ? "y" : "ies")}";
-            if (summary.VerifiedCount > 0)
+            if (summary.HasScore && summary.VerifiedCount > 0)
                 sub += $"  ·  ✓ {summary.VerifiedCount} verified (count double)";
             header.Add(RatingUi.Muted(sub, 13));
 
-            TenantContainer.Add(RatingUi.CategoryBar("🔧  Maintenance", summary.MaintenanceAvg));
-            TenantContainer.Add(RatingUi.CategoryBar("💬  Communication", summary.CommunicationAvg));
-            TenantContainer.Add(RatingUi.CategoryBar("🏠  Habitability", summary.HabitabilityAvg));
-            TenantContainer.Add(RatingUi.CategoryBar("📄  Lease fairness", summary.LeaseFairnessAvg));
+            if (summary.HasScore)
+            {
+                TenantContainer.Add(RatingUi.CategoryBar("🔧  Maintenance", summary.MaintenanceAvg));
+                TenantContainer.Add(RatingUi.CategoryBar("💬  Communication", summary.CommunicationAvg));
+                TenantContainer.Add(RatingUi.CategoryBar("🏠  Habitability", summary.HabitabilityAvg));
+                TenantContainer.Add(RatingUi.CategoryBar("📄  Lease fairness", summary.LeaseFairnessAvg));
+            }
 
             // Most recent "watch out" from any of their buildings
             var latestCon = listed
@@ -124,7 +129,7 @@ public partial class LandlordPage : ContentPage
         // Listed properties
         ListedContainer.Children.Clear();
         ListedHeader.IsVisible = listed.Count > 0;
-        ListedHeader.Text = $"On Rate My Landlord ({listed.Count})";
+        ListedHeader.Text = $"On Building Rater ({listed.Count})";
         foreach (var p in listed.OrderByDescending(p => p.Reviews.Count))
             ListedContainer.Add(PropertyCards.Build(p, Navigation, showLandlord: false));
 
@@ -159,7 +164,7 @@ public partial class LandlordPage : ContentPage
                 ? "✓  No open hazardous violations"
                 : $"⚠️  {p.BuildingsWithHazards:N0} with open hazards"));
         }
-        HeroStats.Add(HeroPill(listed.Count == 0 ? "⭐  Not reviewed yet" : $"⭐  {listed.Count} on Rate My Landlord"));
+        HeroStats.Add(HeroPill(listed.Count == 0 ? "⭐  Not reviewed yet" : $"⭐  {listed.Count} on Building Rater"));
     }
 
     private static View HeroPill(string text) => new Border
@@ -433,7 +438,7 @@ public partial class LandlordPage : ContentPage
         grid.Add(info, 1);
 
         var right = new HorizontalStackLayout { Spacing = 10, VerticalOptions = LayoutOptions.Center };
-        if (summary is { ReviewCount: > 0 })
+        if (summary is { HasScore: true })
             right.Add(RatingUi.Badge(summary.OverallAverage, 36));
         right.Add(new Label { Text = "›", FontSize = 26, VerticalOptions = LayoutOptions.Center }
             .Themed(Label.TextColorProperty, "MutedLight", "MutedDark"));

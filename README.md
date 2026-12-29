@@ -1,4 +1,4 @@
-# Rate My Landlord
+# Building Rater
 
 A .NET MAUI app where renters rate landlords and buildings, backed by live NYC public housing records and New Jersey building facts so a building is useful to look up even before anyone has reviewed it.
 
@@ -8,19 +8,23 @@ A .NET MAUI app where renters rate landlords and buildings, backed by live NYC p
 - **Property pages**: tenant rating breakdown (maintenance, communication, habitability, lease fairness), reviews, and an **NYC public records** card:
   - open HPD violations by class (A non-hazardous, B hazardous, C immediately hazardous)
   - 311 housing complaints from the last 12 months
-  - latest open violations and the HPD-registered owner / managing agent
-  - **red flags**: marshal evictions (3 years), open HPD housing court cases, tenant harassment findings, and bedbugs from the owner's latest annual filing
+  - latest open violations and the HPD-registered company or managing agent (private people's names are never shown)
+  - **court, eviction and bedbug records**: marshal evictions (3 years), open HPD housing court cases, tenant harassment findings, and bedbugs from the owner's latest annual filing
   - "whole lot" vs "just this building" for tax lots with several buildings
 - **New Jersey addresses**: statewide address matching, with property type, year built and number of homes where the state has them. Typing a street without a town offers matching NJ addresses. The state removes owner names from this data, so the renter enters the landlord when writing a review, and there is no violations data.
 - **Landlord pages**: combined tenant ratings across a company's properties plus its NYC portfolio from HPD registrations (buildings, open violations, portfolio health, borough filter).
 - **Reviews**: star ratings, current/former tenant, "would you rent here again?", quick tags ("Pests", "Deposit returned"…), pros and cons. Property pages show the "would rent again" share and the most-mentioned tags. Reviews can be edited or deleted.
-- **Report** someone else's review for moderation (when shared reviews are on). One review per person per building.
+- **Review rules** are accepted before the first post. Email addresses, phone numbers, links, apartment numbers and threats are refused, by the app and again by the server.
+- **Report**, **dispute** (with one appeal) and company replies when shared reviews are on; **block** a reviewer's review either way. One review per person per building.
+- **Publishing delay**: with shared reviews on, others see a new review after 2 to 48 hours.
+- **Delete my data** (About tab) removes the person's reviews and anonymous account.
 - **Saved** tab: tap "♡ Save" on any building to keep a shortlist while apartment hunting; recently viewed buildings appear there and as "Jump back in" chips on the Search tab.
 - **About** tab: appearance (light by default, dark, or match system), how scores work, data sources, review rules and privacy.
 - **Look**: clean light design with a blue accent (#2563EB): soft tinted page headers with dark text, white cards, and a slate (not black) dark mode. The window has its own title bar so it matches the app's theme on Windows and Mac.
 - **Accessibility**: colors meet WCAG AA contrast in both themes (status text ≥ 4.5:1, white on score badges ≥ 4.8:1, unfilled stars ≥ 3:1); page and section titles are real headings; badges, star rows, stat tiles and cards have spoken descriptions; the star rating is made of buttons (Tab + Enter/Space); on Windows, cards and links are keyboard focusable with a visible focus ring, and text fields get an indigo outline when focused.
-- **Share** a building's snapshot (rating plus red flags) to a group chat or email from the property page.
-- **Verified tenant badge (prototype)**: reviewers can attach a lease, utility bill, etc. Verified reviews count double. There's no server yet, so submissions stay "pending"; debug builds have demo Approve/Reject buttons.
+- **Share** a building's snapshot (rating plus public records) to a group chat or email from the property page.
+- **Scores**: a building or company gets a score only once it has 3 reviews.
+- **Verified tenant badge (prototype, hidden)**: the document upload step is turned off until documents can actually be checked. The code stays; debug builds have demo Approve/Reject buttons.
 
 ## Data sources
 
@@ -45,11 +49,19 @@ Reviews are saved on the device (`landlords.json` in the app data folder). With 
 Off by default: with no settings the app keeps reviews on the device only. To switch it on:
 
 1. Create a free project at [supabase.com](https://supabase.com).
-2. In the SQL editor, run [`supabase/schema.sql`](supabase/schema.sql). It creates the tables, one-review-per-building rule, reports table and row-level security.
+2. In the SQL editor, run [`supabase/schema.sql`](supabase/schema.sql). It creates the tables, the one-review-per-building rule, moderation and the access rules.
 3. Authentication → Providers → turn on **Anonymous sign-ins**.
 4. Copy the project URL and the **anon public** key into `RateMyLandlord.Maui/CloudConfig.cs`. Never put the `service_role` key in the app.
 
-Each install signs in anonymously, so people can edit and delete only their own reviews and report other people's. Moderate from the Supabase dashboard: reports are in `review_reports`; set a review's `status` to `hidden` to take it down, or its `verification` to `Verified` / `Rejected`.
+Each install signs in anonymously, so people can edit and delete only their own reviews, and report or dispute other people's. To moderate in the app, open About, tap **Copy my anonymous ID** and add it in the SQL editor with `insert into moderators values ('<id>');`. A **Moderation** button appears. That ID lives only on that device, so before launch moderators should get their own sign-in with a second factor. The same actions work in the SQL editor (every one is logged with your reason):
+
+```sql
+select * from moderation_queue();                          -- reports, disputes and appeals
+select moderate_review('<review id>', 'hide', 'why');      -- or restore, verify, reject
+select decide_dispute(<number>, true, 'why');              -- true removes the review
+select post_reply('<review id>', 'their words', 'how you checked who sent it');
+insert into blocked_terms values ('<word to refuse>');
+```
 
 ## Project layout
 
@@ -67,9 +79,11 @@ RateMyLandlord.Maui/
   Verification.cs         Verified-tenant prototype
   ShareText.cs            Text for the share sheet
   CloudConfig.cs, CloudSync.cs   Shared reviews via Supabase (off until configured)
+  ReviewRules.cs          Rules text and the check on what people type
   AboutPage.cs            About tab
+  ModerationPage.cs       Reports, disputes and appeals, for people in the moderators table
 supabase/schema.sql       Database tables and security rules for shared reviews
-docs/                     Privacy policy and community guidelines (drafts)
+docs/                     Privacy policy, community guidelines and web pages (drafts, not published)
   RatingUi.cs, PropertyCards.cs   Shared UI pieces (badges, bars, star control, cards)
   Resources/Styles/       Colors.xaml + Styles.xaml (indigo theme, light & dark)
 RateMyLandlord.Tests/     xUnit tests for scoring, record parsing and sharing (no MAUI workload needed)
@@ -83,6 +97,13 @@ dotnet test RateMyLandlord.Tests
 ```
 
 The test project compiles the app's non-UI files directly, so it runs on Windows, Mac or Linux with only the .NET 10 SDK.
+
+Two more checks need Postgres (and Docker for the second). GitHub Actions runs all of them on every push.
+
+```bash
+supabase/tests/run.sh   # who can read and change what in the database
+supabase/e2e/run.sh     # the app's sync code against a real server, with only the sign-in faked
+```
 
 ## Running it
 

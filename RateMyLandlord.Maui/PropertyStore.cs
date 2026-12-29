@@ -13,7 +13,7 @@ public static class PropertyStore
 
     public static LandlordProperty AddProperty(string landlordOrManager, string propertyAddress)
     {
-        var property = new LandlordProperty(landlordOrManager.Trim(), propertyAddress.Trim());
+        var property = new LandlordProperty(landlordOrManager.Trim(), BuildingAddress(propertyAddress));
         Properties.Add(property);
         Save();
         return property;
@@ -44,6 +44,21 @@ public static class PropertyStore
         Save();
     }
 
+    /// <summary>Takes the person's own reviews off this device, with any building that only they had reviewed.</summary>
+    public static void DeleteMyData()
+    {
+        RemoveMine(Properties);
+        Save();
+        Changed?.Invoke();
+    }
+
+    public static void RemoveMine(List<LandlordProperty> properties)
+    {
+        foreach (var property in properties)
+            property.Reviews.RemoveAll(r => r.IsMine);
+        properties.RemoveAll(p => p.Reviews.Count == 0);
+    }
+
     /// <summary>Same review, even if a sync has since swapped in a fresh copy of it.</summary>
     private static bool SameReview(TenantReview a, TenantReview b) =>
         ReferenceEquals(a, b) || (a.Id is not null && a.Id == b.Id);
@@ -51,8 +66,8 @@ public static class PropertyStore
     /// <summary>Finds an existing property with the same address (ignores case, punctuation and extra spaces).</summary>
     public static LandlordProperty? FindByAddress(string propertyAddress)
     {
-        var key = Normalize(propertyAddress);
-        return Properties.FirstOrDefault(p => Normalize(p.PropertyAddress) == key);
+        var key = AddressKey(propertyAddress);
+        return Properties.FirstOrDefault(p => AddressKey(p.PropertyAddress) == key);
     }
 
     /// <summary>Other properties run by the same landlord / management company.</summary>
@@ -76,7 +91,7 @@ public static class PropertyStore
         string.IsNullOrWhiteSpace(query)
             ? []
             : Properties
-                .Where(p => p.LandlordOrManager.Contains(query.Trim(), StringComparison.OrdinalIgnoreCase))
+                .Where(p => !IsPlaceholderLandlord(p.LandlordOrManager) && p.LandlordOrManager.Contains(query.Trim(), StringComparison.OrdinalIgnoreCase))
                 .GroupBy(p => Normalize(p.LandlordOrManager))
                 .Select(g => (g.First().LandlordOrManager, g.Count()))
                 .OrderByDescending(x => x.Item2)
@@ -93,7 +108,25 @@ public static class PropertyStore
     }
 
     /// <summary>Key used to match the same building across spellings, locally and in the shared database.</summary>
-    public static string AddressKey(string address) => Normalize(address);
+    public static string AddressKey(string address) => Normalize(BuildingAddress(address));
+
+    /// <summary>The building without the apartment: a unit number next to a review would point at the person who wrote it.</summary>
+    public static string BuildingAddress(string address) => NycPublicRecords.CleanAddress(address);
+
+    /// <summary>Shown when no landlord is named. Many unrelated buildings share these, so they are never one landlord.</summary>
+    public static bool IsPlaceholderLandlord(string name) =>
+        string.IsNullOrWhiteSpace(name) || name is "Landlord not registered" or NjPublicRecords.UnknownLandlord or BuildingRegistration.PrivateIndividual;
+
+    /// <summary>Early versions stored an invented review of 124 Maple St. Take it out so it is never shown or uploaded.</summary>
+    public static bool RemoveInventedReview(List<LandlordProperty> properties)
+    {
+        var maple = properties.FirstOrDefault(p => p is { LandlordOrManager: "Maple Street Management", PropertyAddress: "124 Maple St" });
+        if (maple is null || maple.Reviews.RemoveAll(r => r is { Pros: "Close to transit.", Cons: "AC repair took 3 weeks in July." }) == 0)
+            return false;
+        if (maple.Reviews.Count == 0)
+            properties.Remove(maple);
+        return true;
+    }
 
     /// <summary>Raised after shared reviews are merged in, so open pages can refresh.</summary>
     public static event Action? Changed;
@@ -120,7 +153,7 @@ public static class PropertyStore
                 if (loaded is { Count: > 0 })
                 {
                     // Reviews saved before ids existed get one, so they can be edited and synced.
-                    if (EnsureIds(loaded))
+                    if (RemoveInventedReview(loaded) | EnsureIds(loaded))
                         Save(loaded);
                     return loaded;
                 }
@@ -132,25 +165,20 @@ public static class PropertyStore
             }
         }
 
-        // With shared reviews switched on, the real data comes from the server; no demo listing.
-        if (CloudConfig.IsEnabled)
-        {
-            var empty = new List<LandlordProperty>();
-            Save(empty);
-            return empty;
-        }
-
-        var seed = new List<LandlordProperty>
-        {
-            new("Maple Street Management", "124 Maple St")
+        // Never ship an invented review: everyone starts with an empty list.
+        // Debug builds get one listing, clearly marked as made up, so the pages have something to show.
+        var seed = new List<LandlordProperty>();
+#if DEBUG
+        if (!CloudConfig.IsEnabled)
+            seed.Add(new("Sample Management (made up)", "124 Maple St (sample)")
             {
                 Reviews =
                 [
-                    new TenantReview(2, 2, 3, 3, "Close to transit.", "AC repair took 3 weeks in July.", "Former tenant", DateTime.Today.AddMonths(-3),
+                    new TenantReview(2, 2, 3, 3, "Sample text: close to transit.", "Sample text: AC repair took 3 weeks.", "Former tenant", DateTime.Today.AddMonths(-3),
                         Id: Guid.NewGuid().ToString(), IsMine: false, Synced: true)
                 ]
-            }
-        };
+            });
+#endif
         Save(seed);
         return seed;
     }
@@ -188,7 +216,11 @@ public record TenantReview(
     bool? WouldRentAgain = null,
     string? Id = null,
     bool IsMine = true,
-    bool Synced = false)
+    bool Synced = false,
+    // Set by the shared database: not public yet, taken down by a moderator, and the company's answer.
+    bool IsWaiting = false,
+    bool IsHidden = false,
+    string? Reply = null)
 {
     [JsonIgnore]
     public double OverallScore => (Maintenance + Communication + Habitability + LeaseFairness) / 4.0;
@@ -210,7 +242,14 @@ public record RatingSummary(
     double LeaseFairnessAvg,
     int VerifiedCount = 0,
     double? WouldRentAgainShare = null,
-    IReadOnlyList<(string Tag, int Count)>? TopTags = null);
+    IReadOnlyList<(string Tag, int Count)>? TopTags = null)
+{
+    /// <summary>No score from fewer reviews than this, so one person can't set a building's rating.</summary>
+    public const int MinReviewsForScore = 3;
+
+    /// <summary>False means every average above is 0 and there is no "would rent again" share.</summary>
+    public bool HasScore => ReviewCount >= MinReviewsForScore;
+}
 
 public class LandlordProperty(string landlordOrManager, string propertyAddress)
 {
@@ -242,6 +281,10 @@ public class LandlordProperty(string landlordOrManager, string propertyAddress)
             .Take(6)
             .ToList();
 
+        var verified = Reviews.Count(r => r.IsVerified);
+        if (Reviews.Count < RatingSummary.MinReviewsForScore)
+            return new RatingSummary(Reviews.Count, 0, 0, 0, 0, 0, verified, TopTags: topTags);
+
         return new RatingSummary(
             Reviews.Count,
             WeightedAvg(r => r.OverallScore),
@@ -249,7 +292,7 @@ public class LandlordProperty(string landlordOrManager, string propertyAddress)
             WeightedAvg(r => r.Communication),
             WeightedAvg(r => r.Habitability),
             WeightedAvg(r => r.LeaseFairness),
-            Reviews.Count(r => r.IsVerified),
+            verified,
             rentAgain,
             topTags);
     }

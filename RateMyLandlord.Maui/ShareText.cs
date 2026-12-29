@@ -10,13 +10,18 @@ public static class ShareText
     {
         var sb = new StringBuilder();
         sb.AppendLine($"🏠 {property.PropertyAddress}");
-        if (!string.IsNullOrWhiteSpace(property.LandlordOrManager) && property.LandlordOrManager != NjPublicRecords.UnknownLandlord)
+        if (!string.IsNullOrWhiteSpace(property.LandlordOrManager) && property.LandlordOrManager != NjPublicRecords.UnknownLandlord
+            && property.LandlordOrManager != BuildingRegistration.PrivateIndividual)
             sb.AppendLine($"Managed by {property.LandlordOrManager}");
 
         var summary = property.GetSummary();
         if (summary.ReviewCount == 0)
         {
             sb.AppendLine("No tenant reviews yet.");
+        }
+        else if (!summary.HasScore)
+        {
+            sb.AppendLine($"{Plural(summary.ReviewCount, "renter review")} so far, not enough for a score.");
         }
         else
         {
@@ -52,7 +57,7 @@ public static class ShareText
             sb.AppendLine($"New Jersey records: {string.Join(", ", parts)}.");
         }
 
-        sb.Append("Checked on Rate My Landlord.");
+        sb.Append("Checked on Building Rater.");
         return sb.ToString();
     }
 

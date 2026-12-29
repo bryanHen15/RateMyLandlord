@@ -16,7 +16,7 @@
 
             // Our own title bar (Windows / Mac): the default one follows the *system* theme, which left
             // white title text on a light frame when the app is Light and Windows is Dark.
-            var titleBar = new TitleBar { Title = "Rate My Landlord", HeightRequest = 34 };
+            var titleBar = new TitleBar { Title = "Building Rater", HeightRequest = 34 };
             titleBar.Themed(TitleBar.ForegroundColorProperty, "TextLight", "TextDark");
             titleBar.Themed(VisualElement.BackgroundColorProperty, "SurfaceLight", "SurfaceDark");
             window.TitleBar = titleBar;

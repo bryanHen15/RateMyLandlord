@@ -241,6 +241,12 @@ public partial class AddReviewPage : ContentPage
             return;
         }
 
+        if (ReviewRules.Problem($"{PropertyStore.BuildingAddress(address)}\n{landlord}") is { } problem)
+        {
+            await DisplayAlertAsync("One thing to change", ReviewRules.Message(problem), "OK");
+            return;
+        }
+
         var added = PropertyStore.AddProperty(landlord, address);
 
         AddressEntry.Text = string.Empty;
@@ -292,6 +298,19 @@ public partial class AddReviewPage : ContentPage
             return;
         }
 
+        if (ReviewRules.Problem($"{ProsEntry.Text}\n{ConsEntry.Text}") is { } textProblem)
+        {
+            await DisplayAlertAsync("One thing to change", ReviewRules.Message(textProblem), "OK");
+            return;
+        }
+
+        if (UserLists.AcceptedRules < ReviewRules.Version)
+        {
+            if (!await DisplayAlertAsync("Before you post", ReviewRules.Summary, "I agree", "Cancel"))
+                return;
+            UserLists.AcceptedRules = ReviewRules.Version;
+        }
+
         // Editing keeps the review's existing verification unless a new document is uploaded.
         var verification = _editing?.Verification ?? VerificationStatus.None;
         var proofType = _editing?.ProofType;
@@ -327,14 +346,19 @@ public partial class AddReviewPage : ContentPage
         if (_editing is not null)
         {
             PropertyStore.ReplaceReview(selected, _editing, review);
-            _ = CloudSync.UploadAsync(selected, review);
-            await DisplayAlertAsync("Review updated", "Your changes are saved.", "OK");
+            SubmitButton.IsEnabled = false; // no second post while this one is being saved
+            var refusedEdit = await CloudSync.UploadAsync(selected, review);
+            SubmitButton.IsEnabled = true;
+            await DisplayAlertAsync(refusedEdit is null ? "Review updated" : "Saved on this device only",
+                refusedEdit ?? "Your changes are saved.", "OK");
             await Navigation.PopAsync();
             return;
         }
 
         PropertyStore.AddReview(selected, review);
-        _ = CloudSync.UploadAsync(selected, review);
+        SubmitButton.IsEnabled = false; // no second post while this one is being saved
+        var refused = await CloudSync.UploadAsync(selected, review);
+        SubmitButton.IsEnabled = true;
 
         foreach (var rating in AllRatings)
             rating.Value = 0;
@@ -349,10 +373,13 @@ public partial class AddReviewPage : ContentPage
         _proofType = null;
         UpdateProofUi();
 
-        await DisplayAlertAsync("Thanks! 🎉",
-            verification == VerificationStatus.Pending
+        await DisplayAlertAsync(refused is null ? "Thanks! 🎉" : "Saved on this device only",
+            refused is not null ? refused
+            : verification == VerificationStatus.Pending
                 ? "Your review is posted. It will get the ✓ Verified tenant badge once your document has been checked."
-                : "Your review has been posted.",
+                : CloudSync.IsEnabled
+                    ? "Your review is saved. Other people will see it within 2 days: the delay keeps reviewers from being traced."
+                    : "Your review has been posted.",
             "OK");
 
         if (_preselected is not null)

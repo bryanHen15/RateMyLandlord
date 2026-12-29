@@ -1,3 +1,4 @@
+using System.Text.Json;
 using RateMyLandlord.Maui;
 
 namespace RateMyLandlord.Tests;
@@ -64,4 +65,36 @@ public class PublicRecordsTests
         Assert.Null(units);
         Assert.Null(filed);
     }
+
+    private static List<JsonElement> Contacts(string json) => [.. JsonDocument.Parse(json).RootElement.EnumerateArray()];
+
+    [Fact]
+    public void Registration_never_carries_a_private_persons_name()
+    {
+        var reg = NycPublicRecords.SummarizeContacts(Contacts("""
+            [{"type":"IndividualOwner","firstname":"JANE","lastname":"EXAMPLE"},
+             {"type":"JointOwner","corporationname":"JOHN EXAMPLE"},
+             {"type":"Agent","firstname":"SAM","lastname":"SAMPLE"}]
+            """))!;
+        Assert.Null(reg.Owner);
+        Assert.Null(reg.ManagingAgent);
+        Assert.Equal(BuildingRegistration.PrivateIndividual, reg.DisplayLandlord);
+        Assert.True(reg.HasIndividual);
+        Assert.DoesNotContain("example", reg.ToString(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Registration_keeps_company_names()
+    {
+        var reg = NycPublicRecords.SummarizeContacts(Contacts("""
+            [{"type":"CorporateOwner","corporationname":"MAPLE HOLDINGS LLC","firstname":"JANE","lastname":"EXAMPLE"},
+             {"type":"Agent","corporationname":"ACME MGMT"}]
+            """))!;
+        Assert.Contains("maple", reg.Owner!, StringComparison.OrdinalIgnoreCase);
+        Assert.NotNull(reg.ManagingAgent);
+        Assert.False(reg.HasIndividual);
+    }
+
+    [Fact]
+    public void No_contacts_means_no_registration() => Assert.Null(NycPublicRecords.SummarizeContacts([]));
 }

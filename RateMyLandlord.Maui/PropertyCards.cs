@@ -34,6 +34,11 @@ public static class PropertyCards
         {
             ratingRow.Add(RatingUi.Muted("No reviews yet. Be the first!", 13));
         }
+        else if (!summary.HasScore)
+        {
+            ratingRow.Add(RatingUi.Muted(
+                $"{RatingUi.Plural(summary.ReviewCount, "review")} · score after {RatingSummary.MinReviewsForScore}", 13));
+        }
         else
         {
             ratingRow.Add(RatingUi.StarsLabel(summary.OverallAverage, 15));

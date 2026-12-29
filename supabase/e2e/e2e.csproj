@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    End-to-end check: the app's real sync code against a real PostgREST and Postgres with schema.sql.
+    Only Supabase's sign-in is stood in for. Run it with supabase/e2e/run.sh (needs Postgres and Docker).
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>RateMyLandlord.Maui</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\RateMyLandlord.Maui\PropertyStore.cs" Link="App\PropertyStore.cs" />
+    <Compile Include="..\..\RateMyLandlord.Maui\Verification.cs" Link="App\Verification.cs" />
+    <Compile Include="..\..\RateMyLandlord.Maui\PublicRecords.cs" Link="App\PublicRecords.cs" />
+    <Compile Include="..\..\RateMyLandlord.Maui\NjPublicRecords.cs" Link="App\NjPublicRecords.cs" />
+    <Compile Include="..\..\RateMyLandlord.Maui\PublicRecordLookup.cs" Link="App\PublicRecordLookup.cs" />
+    <Compile Include="..\..\RateMyLandlord.Maui\LandlordRecords.cs" Link="App\LandlordRecords.cs" />
+    <Compile Include="..\..\RateMyLandlord.Maui\CloudSync.cs" Link="App\CloudSync.cs" />
+    <Compile Include="..\..\RateMyLandlord.Maui\ReviewRules.cs" Link="App\ReviewRules.cs" />
+    <Compile Include="..\..\RateMyLandlord.Maui\UserLists.cs" Link="App\UserLists.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Controls" Version="10.0.*" />
+  </ItemGroup>
+</Project>

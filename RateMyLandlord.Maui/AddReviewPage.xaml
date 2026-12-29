@@ -80,8 +80,8 @@
                             </Border>
                         </VerticalStackLayout>
 
-                        <!-- Step 6: proof of residence -->
-                        <VerticalStackLayout Spacing="8">
+                        <!-- Step 6: proof of residence. Hidden until documents can actually be checked. -->
+                        <VerticalStackLayout Spacing="8" IsVisible="False">
                             <Label Text="6  ·  GET VERIFIED (OPTIONAL)" Style="{StaticResource FieldLabel}" CharacterSpacing="1" />
                             <Border StrokeThickness="0" StrokeShape="RoundRectangle 14" Padding="18,16"
                                     BackgroundColor="{AppThemeBinding Light={StaticResource PrimaryTint}, Dark={StaticResource PrimaryTintDark}}">

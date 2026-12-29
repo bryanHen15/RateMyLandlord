@@ -64,7 +64,7 @@ public static class RatingUi
     /// <summary>"4.3 out of 5, great" for screen readers.</summary>
     public static string Spoken(double score, int reviews = -1) =>
         score <= 0
-            ? "Not rated yet"
+            ? "Not rated yet" + (reviews > 0 ? $", {Plural(reviews, "review")}" : "")
             : $"Rated {Format(score)} out of 5, {Verdict(score).ToLowerInvariant()}" +
               (reviews >= 0 ? $", {Plural(reviews, "review")}" : "");
 
