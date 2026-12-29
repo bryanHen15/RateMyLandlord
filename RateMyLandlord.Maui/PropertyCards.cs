@@ -142,7 +142,7 @@ public static class PropertyCards
             host.IsVisible = true;
         }
 
-        var task = NycPublicRecords.GetOpenViolationsAsync(prop.PropertyAddress);
+        var task = PublicRecordLookup.GetOpenViolationsAsync(prop.PropertyAddress);
         if (task.IsCompletedSuccessfully)
         {
             Show(task.Result); // cached: no flicker when re-rendering on each keystroke

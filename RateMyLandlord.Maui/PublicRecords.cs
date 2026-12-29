@@ -136,7 +136,7 @@ public static class NycPublicRecords
         CachedAsync(GeocodeCache, address, () => GeocodeAsync(address));
 
     /// <summary>One in-flight/finished task per address; failed lookups are retried next time.</summary>
-    private static Task<T> CachedAsync<T>(Dictionary<string, Task<T>> cache, string address, Func<Task<T>> load)
+    internal static Task<T> CachedAsync<T>(Dictionary<string, Task<T>> cache, string address, Func<Task<T>> load)
     {
         var key = address.Trim().ToLowerInvariant();
         lock (cache)
@@ -222,7 +222,7 @@ public static class NycPublicRecords
     }
 
     /// <summary>Drop apartment/unit parts; GeoSearch works per building.</summary>
-    private static string CleanAddress(string address) =>
+    internal static string CleanAddress(string address) =>
         Regex.Replace(address, @"[,\s]+(apt\.?|apartment|unit|suite|ste\.?|#)\s*[\w-]+", "", RegexOptions.IgnoreCase).Trim();
 
     private static string? LeadingHouseNumber(string address)
@@ -416,7 +416,7 @@ public static class NycPublicRecords
         return doc.RootElement.EnumerateArray().Select(e => e.Clone()).ToList();
     }
 
-    private static async Task<JsonDocument> GetJsonAsync(string url)
+    internal static async Task<JsonDocument> GetJsonAsync(string url)
     {
         using var response = await Http.GetAsync(url);
         response.EnsureSuccessStatusCode();

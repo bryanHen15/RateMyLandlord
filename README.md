@@ -1,6 +1,6 @@
 # Rate My Landlord
 
-A .NET MAUI app where renters rate landlords and buildings, backed by live NYC public housing records so a building is useful to look up even before anyone has reviewed it.
+A .NET MAUI app where renters rate landlords and buildings, backed by live NYC public housing records and New Jersey building facts so a building is useful to look up even before anyone has reviewed it.
 
 ## Features
 
@@ -11,6 +11,7 @@ A .NET MAUI app where renters rate landlords and buildings, backed by live NYC p
   - latest open violations and the HPD-registered owner / managing agent
   - **red flags**: marshal evictions (3 years), open HPD housing court cases, tenant harassment findings, and bedbugs from the owner's latest annual filing
   - "whole lot" vs "just this building" for tax lots with several buildings
+- **New Jersey addresses**: statewide address matching, with property type, year built and number of homes where the state has them. Typing a street without a town offers matching NJ addresses. The state removes owner names from this data, so the renter enters the landlord when writing a review, and there is no violations data.
 - **Landlord pages**: combined tenant ratings across a company's properties plus its NYC portfolio from HPD registrations (buildings, open violations, portfolio health, borough filter).
 - **Reviews**: star ratings, current/former tenant, "would you rent here again?", quick tags ("Pests", "Deposit returned"…), pros and cons. Property pages show the "would rent again" share and the most-mentioned tags. Reviews can be edited or deleted.
 - **Report** someone else's review for moderation (when shared reviews are on). One review per person per building.
@@ -34,6 +35,8 @@ All free, no API keys:
 | NYC Open Data `6z8x-wfk4` | Marshal evictions |
 | NYC Open Data `59kj-x8nc` | HPD housing litigations (incl. harassment findings) |
 | NYC Open Data `wz6d-d3jb` | Bedbug annual filings |
+| [NJ_Geocode](https://www.nj.gov/njgin/edata/geocoding) | New Jersey address → location, tax block and lot |
+| [NJ Parcels + MOD-IV](https://nj.gov/njgin/edata/parcels/) | New Jersey property type, year built, homes (no owner names) |
 
 Reviews are saved on the device (`landlords.json` in the app data folder). With **shared reviews** switched on (below), they also sync through Supabase so every user sees everyone's reviews.
 
@@ -58,6 +61,8 @@ RateMyLandlord.Maui/
   AddReviewPage.*         Review form + add property
   PropertyStore.cs        Local storage, models, weighted scoring
   PublicRecords.cs        NYC geocoding, violations, 311, registration
+  NjPublicRecords.cs      New Jersey geocoding and parcel facts
+  PublicRecordLookup.cs   Sends an address to NYC or New Jersey records
   LandlordRecords.cs      HPD portfolio lookup for a landlord
   Verification.cs         Verified-tenant prototype
   ShareText.cs            Text for the share sheet

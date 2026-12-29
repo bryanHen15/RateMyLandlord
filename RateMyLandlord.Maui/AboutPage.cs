@@ -19,7 +19,7 @@ public class AboutPage : ContentPage
         heroStack.Add(new Label { Text = "Rate My Landlord", Style = RatingUi.Style("HeroTitle") });
         heroStack.Add(new Label
         {
-            Text = "Honest reviews from renters, next to the city's own records.",
+            Text = "Honest reviews from renters, next to public records for New York City and New Jersey.",
             Style = RatingUi.Style("HeroSubtitle")
         });
         hero.Content = heroStack;
@@ -31,9 +31,11 @@ public class AboutPage : ContentPage
             "A building's score is the average, and reviews from verified tenants count double. " +
             "\"Would rent again\" shows the share of reviewers who said yes."));
         body.Add(Section("🏛️  Where the public records come from",
-            "NYC Department of Housing Preservation and Development (violations, registrations, housing court cases, bedbug filings), " +
+            "New York City: the Department of Housing Preservation and Development (violations, registrations, housing court cases, bedbug filings), " +
             "311 service requests, and marshal evictions from the Department of Investigation, all through NYC Open Data. " +
-            "Records show what was reported or filed, not whether a landlord is at fault. They're available for New York City addresses only."));
+            "Records show what was reported or filed, not whether a landlord is at fault.\n\n" +
+            "New Jersey: addresses statewide, plus property type, year built and number of homes where the state has them, from the " +
+            "NJ Office of Information Technology, Office of GIS. The state removes owner names from this data, and it doesn't include violations."));
         body.Add(Section("🤝  Review rules",
             "Review only places you've rented, describe your own experience, and leave out names, phone numbers and other personal details. " +
             "One review per building. Reviews that break the rules can be reported and removed.",
@@ -41,9 +43,9 @@ public class AboutPage : ContentPage
         body.Add(Section("🔒  Privacy",
             CloudSync.IsEnabled
                 ? "Reviews are published without your name. The app uses an anonymous ID so you can edit or delete your own reviews, " +
-                  "and never asks for your email or phone number. Addresses you search are sent to NYC's public data services."
+                  "and never asks for your email or phone number. Addresses you look up are sent to New York City's and New Jersey's public data services."
                 : "Reviews are saved only on this device and published without your name. " +
-                  "Addresses you search are sent to NYC's public data services to look up records.",
+                  "Addresses you look up are sent to New York City's and New Jersey's public data services.",
             ("Read the privacy policy", PrivacyUrl)));
         body.Add(RatingUi.Muted($"Version {AppInfo.Current.VersionString} ({AppInfo.Current.BuildString})", 12));
 

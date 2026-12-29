@@ -24,7 +24,7 @@
                     </HorizontalStackLayout>
 
                     <Label Text="Know your landlord before you sign." Style="{StaticResource HeroTitle}" />
-                    <Label Text="Real reviews from renters, next to New York City's own housing records."
+                    <Label Text="Real reviews from renters, next to public records for New York City and New Jersey."
                            Style="{StaticResource HeroSubtitle}" />
 
                     <Border Style="{StaticResource HeroCard}" StrokeShape="RoundRectangle 16" Padding="16,4" Margin="0,10,0,0">

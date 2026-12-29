@@ -125,8 +125,8 @@ public partial class MainPage : ContentPage
     }
 
     /// <summary>
-    /// No reviews for this address yet. If it looks like a street address, offer to pull NYC public
-    /// records so the renter still leaves with something useful.
+    /// No reviews for this address yet. If it looks like a street address, offer to pull NYC or
+    /// New Jersey public records so the renter still leaves with something useful.
     /// </summary>
     private View BuildNoMatchesCard(string query)
     {
@@ -144,9 +144,10 @@ public partial class MainPage : ContentPage
         stack.Add(new Label
         {
             Text = looksLikeAddress
-                ? "We can still check official NYC records: HPD violations, 311 complaints, and who's registered as the owner."
+                ? "We can still check public records. New York City: violations, 311 complaints and the registered owner. " +
+                  "New Jersey: the address, plus building type, year built and number of homes where the state has them."
                 : "If it's a landlord or management company, we can look up the NYC buildings registered to it. " +
-                  "You can also search a street address (e.g. \"1520 Sedgwick Ave, Bronx\") or add the property yourself.",
+                  "You can also search a street address (e.g. \"1520 Sedgwick Ave, Bronx\" or \"115 Bloomfield St, Hoboken, NJ\") or add the property yourself.",
             Style = RatingUi.Style("Muted"),
             HorizontalTextAlignment = TextAlignment.Center,
             HorizontalOptions = LayoutOptions.Center,
@@ -158,7 +159,7 @@ public partial class MainPage : ContentPage
 
         if (looksLikeAddress)
         {
-            var lookup = new Button { Text = "🏛️  Check NYC public records", Style = RatingUi.Style("PrimaryButton") };
+            var lookup = new Button { Text = "🏛️  Check public records", Style = RatingUi.Style("PrimaryButton") };
             lookup.Clicked += async (_, _) => await LookUpPublicRecordsAsync(query, buttons, status);
             buttons.Add(lookup);
         }
@@ -192,28 +193,45 @@ public partial class MainPage : ContentPage
         buttons.IsVisible = false;
         status.Children.Clear();
         status.Add(new ActivityIndicator { IsRunning = true, WidthRequest = 22, HeightRequest = 22, Color = RatingUi.Brand });
-        status.Add(RatingUi.Muted("Searching NYC housing records… this can take a few seconds."));
+        status.Add(RatingUi.Muted("Searching public records… this can take a few seconds."));
         status.IsVisible = true;
 
         try
         {
-            var report = await NycPublicRecords.GetReportAsync(query);
-            if (report is null)
+            var result = await PublicRecordLookup.FindAsync(query, suggest: true);
+            if (!result.Found && result.NjSuggestions is { Count: > 0 } suggestions)
             {
-                await DisplayAlertAsync("No NYC match",
-                    "We couldn't match that to a New York City building. Check the street number and add the borough, " +
-                    "e.g. \"89-14 Parsons Blvd, Queens\".", "OK");
+                // Picking none of them falls through to the "No match found" help below.
+                var picked = await DisplayActionSheetAsync("Is it one of these New Jersey addresses?", "None of these", null, suggestions.ToArray());
+                if (picked is not null && suggestions.Contains(picked))
+                    result = await PublicRecordLookup.FindAsync(picked);
+            }
+
+            if (result.Nj is { } nj)
+            {
+                var building = PropertyStore.FindByAddress(nj.Building.Address)
+                               ?? new LandlordProperty(NjPublicRecords.UnknownLandlord, nj.Building.Address);
+                await Navigation.PushAsync(new PropertyDetailPage(building, result));
+                return;
+            }
+
+            if (result.Nyc is not { } report)
+            {
+                await DisplayAlertAsync("No match found",
+                    "We couldn't match that to a building in New York City or New Jersey. Check the street number and add the " +
+                    "borough or town, e.g. \"89-14 Parsons Blvd, Queens\" or \"115 Bloomfield St, Hoboken, NJ\". " +
+                    "You can also add the property yourself.", "OK");
                 return;
             }
 
             // Reuse the listing if this building is already in the app under a slightly different spelling.
             var property = PropertyStore.FindByAddress(report.Building.Address)
                            ?? new LandlordProperty(report.Registration?.DisplayLandlord ?? "Landlord not registered", report.Building.Address);
-            await Navigation.PushAsync(new PropertyDetailPage(property, report));
+            await Navigation.PushAsync(new PropertyDetailPage(property, result));
         }
         catch (Exception)
         {
-            await DisplayAlertAsync("Couldn't reach NYC Open Data", "Check your internet connection and try again.", "OK");
+            await DisplayAlertAsync("Couldn't reach the public records", "Check your internet connection and try again.", "OK");
         }
         finally
         {
