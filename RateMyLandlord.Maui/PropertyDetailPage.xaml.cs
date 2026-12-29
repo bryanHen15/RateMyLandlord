@@ -90,8 +90,9 @@ public partial class PropertyDetailPage : ContentPage
             return;
         if (UserLists.IsSaved(_property.PropertyAddress))
             UserLists.ToggleSaved(_property);
-        if (PropertyStore.RemoveEmptyProperty(_property))
-            await Navigation.PopAsync();
+        if (!PropertyStore.RemoveEmptyProperty(_property)) return;
+        UserLists.RemoveRecent(_property.PropertyAddress);
+        await Navigation.PopAsync();
     }
 
     private async void OnViewLandlordClicked(object? sender, EventArgs e) =>

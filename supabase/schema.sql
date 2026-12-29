@@ -196,10 +196,10 @@ language plpgsql security definer set search_path = public as $$
 declare
     -- so extra spaces, or a full stop after "4B" or "Rear", can't hide a unit
     plain text := regexp_replace(regexp_replace(new.address, ' {2,}', ' ', 'g'),
-        '([0-9]{1,3}-?[a-z]|rear|front|basement|penthouse|floor|fl|upstairs|downstairs)\.+(?=\s*(,|$))', '\1', 'gi');
+        '([0-9]{1,3}-?[a-z]|rear|front|basement|penthouse|floor|fl|upstairs|downstairs)\.+(?=\s*(,|$)|\s+(bronx|brooklyn|queens|manhattan|staten island|new york|new jersey|nj|ny)\y)', '\1', 'gi');
     roadless text;                                                  -- "Route 9W" is a road, not an apartment
 begin
-    roadless := regexp_replace(plain, '\y(route|rte|rt|highway|hwy|us|cr)\y\.?\s*[0-9]{1,3}-?[a-z]\y', 'road', 'gi');
+    roadless := regexp_replace(plain, '\y(route|rte|rt|highway|hwy|u\.?s|cr)\y\.?\s*[0-9]{1,3}-?[a-z]\y', 'road', 'gi');
     -- An apartment or floor next to a review points at the person who wrote it. The app takes these off.
     if tg_op = 'INSERT' or new.address is distinct from old.address then
         -- Plain letters, digits and address punctuation only: look-alike characters would get their own key
@@ -212,9 +212,10 @@ begin
            or plain ~* '[,\s/-]([0-9]{1,2}(st|nd|rd|th)|top|ground|first|second|third|fourth|fifth|sixth|upper|lower|garden)\s+(floor|flr|fl)\y'
            or plain ~* '[,\s/-](ph\s?[0-9]{1,2}[a-z]?|flat\s?[0-9]{1,3}[a-z]?|upstairs|downstairs)\y'
            or plain ~* '[,\s](floor|flr|fl|room|rm)\y\.?\s*(no\.?\s*)?[0-9]{1,4}[a-z]?\y'
-           or roadless ~* '^\s*\S+\s+(.*[\s,/.-])?[0-9]{1,3}-?[a-z](?=\s*(,|$)|\s+(bronx|brooklyn|queens|manhattan|staten island)\y|\s+[0-9]{5}\y)'
-           or plain ~* ',\s*([0-9]{1,4}([ -]?[a-z]|[a-z]{2})?|[a-z][ -]?[0-9]{1,3}|no\.?\s*[0-9]{1,4}[a-z]?|(rear|front|basement|penthouse|ph)(\s+(apartment|apt|unit|suite|floor))?)(?=\s*(,|$)|\s+(bronx|brooklyn|queens|manhattan|staten island)\y)'
-           or plain ~* '\y(st|street|ave|av|avenue|road|rd|blvd|boulevard|place|pl|drive|dr|lane|ln|court|ct|terrace|ter|parkway|pkwy)\y\.?\s+([0-9]{1,3}(-?[a-z]|\s[a-df-mo-rt-vx-z])|(rear|front|basement|penthouse|ph)(\s+(apartment|apt|unit|suite|floor))?)(?=\s*(,|$)|\s+(bronx|brooklyn|queens|manhattan|staten island)\y)' then
+           or roadless ~* '^\s*\S+\s+(.*[\s,/.-])?[0-9]{1,3}-?[a-z](?=\s*(,|$)|\s+(bronx|brooklyn|queens|manhattan|staten island|new york|new jersey|nj|ny)\y|\s+[0-9]{5}\y)'
+           or plain ~* ',\s*([0-9]{1,4}([ -]?[a-z]|[a-z]{2})?|[a-z][ -]?[0-9]{1,3}|no\.?\s*[0-9]{1,4}[a-z]?|(rear|front|basement|penthouse|ph)(\s+(apartment|apt|unit|suite|floor))?)(?=\s*(,|$)|\s+(bronx|brooklyn|queens|manhattan|staten island|new york|new jersey|nj|ny)\y)'
+           or plain ~* '\y(st|street|ave|av|avenue|road|rd|blvd|boulevard|place|pl|drive|dr|lane|ln|court|ct|terrace|ter|parkway|pkwy)\y\.?\s+([0-9]{1,3}(-?[a-z]|\s[a-df-mo-rt-vx-z])|(rear|front|basement|penthouse|ph)(\s+(apartment|apt|unit|suite|floor))?)(?=\s*(,|$)|\s+(bronx|brooklyn|queens|manhattan|staten island|new york|new jersey|nj|ny)\y)'
+           or plain ~* '\s*[/-]\s*(rear|front|basement|penthouse|ph)(\s+(apartment|apt|unit|suite|floor))?(?=\s*(,|$)|\s+(bronx|brooklyn|queens|manhattan|staten island|new york|new jersey|nj|ny)\y)' then
             raise exception 'Give the building''s street address, without an apartment or floor.' using errcode = 'check_violation';
         end if;
     end if;
@@ -594,20 +595,31 @@ begin
                                          where x.review_id = r.id and x.resolved_at is null));
 end $$;
 
--- Removed reviews, newest first, so a removal can be undone.
+-- Removed reviews, newest first, so a removal can be undone. One its writer has since deleted can't come back,
+-- but stays listed so the writer can still be stopped.
+drop function if exists public.removed_by_moderators();   -- its columns have changed
 create or replace function public.removed_by_moderators()
-returns table (review_id uuid, property_key text, pros text, cons text, reason text)
+returns table (review_id uuid, property_key text, pros text, cons text, reason text, deleted boolean)
 language plpgsql security definer set search_path = public as $$
 begin
     perform require_moderator();
     return query
-        select r.id, r.property_key, r.pros, r.cons,
-               coalesce((select l.reason from moderation_log l
-                         where l.review_id = r.id and l.action = 'hide' order by l.id desc limit 1), '')
-        from reviews r
-        where r.status = 'hidden'
-        order by r.updated_at desc
-        limit 50;
+        (select r.id, r.property_key, r.pros, r.cons,
+                coalesce((select l.reason from moderation_log l
+                          where l.review_id = r.id and l.action = 'hide' order by l.id desc limit 1), ''),
+                false
+         from reviews r
+         where r.status = 'hidden'
+         order by r.updated_at desc
+         limit 50)
+        union all
+        (select x.review_id, x.property_key, ''::text, ''::text, l.reason, true
+         from removed_reviews x
+         cross join lateral (select m.id, m.reason from moderation_log m
+                             where m.review_id = x.review_id and m.action = 'hide' order by m.id desc limit 1) l
+         where not exists (select 1 from reviews r where r.id = x.review_id)
+         order by l.id desc
+         limit 50);
 end $$;
 
 create or replace function public.post_reply(p_review uuid, p_body text, p_reason text) returns void

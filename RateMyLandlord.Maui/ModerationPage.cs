@@ -50,10 +50,15 @@ public class ModerationPage : ContentPage
         {
             var stack = new VerticalStackLayout { Spacing = 8 };
             stack.Add(RatingUi.Muted(review.Building, 12));
-            stack.Add(new Label { Text = $"{review.Pros}\n{review.Cons}".Trim(), FontSize = 15 });
+            stack.Add(new Label
+            {
+                Text = review.DeletedByWriter ? "Its writer has since deleted it." : $"{review.Pros}\n{review.Cons}".Trim(),
+                FontSize = 15
+            });
             stack.Add(RatingUi.Muted($"Removed because: {review.Reason}", 13));
             var restore = Decision("↩  Restore", "Why does it go back up? Kept in the log.",
                 note => CloudSync.ModerateAsync(review.ReviewId, "restore", note));
+            restore.IsVisible = !review.DeletedByWriter;
             stack.Add(Row(restore, StopWriter(review.ReviewId)));
             _items.Add(RatingUi.Card(stack));
         }

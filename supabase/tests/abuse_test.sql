@@ -171,6 +171,10 @@ select moderate_review(test.id(70)::uuid, 'hide', 'abuse');
 select test.as_user(10);
 delete from reviews where id = test.id(70)::uuid;
 select test.as_user(12);
+do $$ begin
+    assert (select deleted and pros = '' from removed_by_moderators() where review_id = test.id(70)::uuid),
+        'a removed review its writer deleted is still listed, without its words';
+end $$;
 select set_author_block(test.id(70)::uuid, true, 'abuse');
 select test.as_user(10);
 select test.fails($q$select test.save(71, '71 Pine St, Bronx')$q$, '42501');

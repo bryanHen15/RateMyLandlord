@@ -115,6 +115,15 @@ public static class UserLists
         Changed?.Invoke();
     }
 
+    /// <summary>Forget a building that was taken off this device, so no chip leads back to it.</summary>
+    public static void RemoveRecent(string address)
+    {
+        var key = PropertyStore.AddressKey(address);
+        _recent = Recent.Where(r => PropertyStore.AddressKey(r.Address) != key).ToList();
+        Store(RecentKey, _recent);
+        Changed?.Invoke();
+    }
+
     public static void ClearRecent()
     {
         _recent = [];

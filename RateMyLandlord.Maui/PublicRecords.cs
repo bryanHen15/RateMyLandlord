@@ -355,7 +355,7 @@ public static class NycPublicRecords
         address = Regex.Replace(address, @" ?[()] ?", ", ");   // "(4B)" is read like ", 4B,"
         address = Regex.Replace(address, "\\s+", " ");
         // A full stop must not hide "4B." or "Rear." from the patterns below.
-        address = Regex.Replace(address, @"(?<=\d-?[a-z]|rear|front|basement|penthouse|floor|fl|upstairs|downstairs)\.+(?=\s*(?:,|$))", "",
+        address = Regex.Replace(address, @"(?<=\d-?[a-z]|rear|front|basement|penthouse|floor|fl|upstairs|downstairs)\.+" + PartEnds, "",
             RegexOptions.IgnoreCase);
 
         foreach (var unit in UnitParts)
@@ -369,7 +369,8 @@ public static class NycPublicRecords
     // Both are tested against supabase/tests/unit_cases.tsv.
     private const string StreetTypes = "st|street|ave|av|avenue|road|rd|blvd|boulevard|place|pl|drive|dr|lane|ln|court|ct|terrace|ter|parkway|pkwy";
     private const string UnitWords = "rear|front|basement|penthouse|ph";
-    private const string PartEnds = @"(?=\s*(?:,|$)|\s+(?:bronx|brooklyn|queens|manhattan|staten island)\b)";
+    private const string Places = "bronx|brooklyn|queens|manhattan|staten island|new york|new jersey|nj|ny";
+    private const string PartEnds = @"(?=\s*(?:,|$)|\s+(?:" + Places + @")\b)";
 
     private static readonly string[] UnitParts =
     [
@@ -383,9 +384,11 @@ public static class NycPublicRecords
         // ", 4B", ", 4 B", ", No. 4", ", Basement Apartment" as a part of its own
         @"\s*,\s*(?:\d{1,4}(?:[\s-]?[a-z]|[a-z]{2})?|[a-z][\s-]?\d{1,3}|no\.?\s*\d{1,4}[a-z]?|(?:" + UnitWords + @")(?:\s+(?:apartment|apt|unit|suite|floor))?)" + PartEnds,
         // "Broadway 4B", "Main St - 4B", "Main St/4B". The house number itself and "Route 9W" stay.
-        @"(?<=^\s*\S+\s.*)(?<!\b(?:route|rte|rt|highway|hwy|us|cr)\.?)(?:\s*[/,.-]\s*|\s+)\d{1,3}-?[a-z](?=\s*(?:,|$)|\s+(?:bronx|brooklyn|queens|manhattan|staten island)\b|\s+\d{5}\b)",
+        @"(?<=^\s*\S+\s.*)(?<!\b(?:route|rte|rt|highway|hwy|u\.?s|cr)\.?)(?:\s*[/,.-]\s*|\s+)\d{1,3}-?[a-z](?=\s*(?:,|$)|\s+(?:" + Places + @")\b|\s+\d{5}\b)",
         // "Sedgwick Ave 4B", "Water St Rear". "County Road 5 E" keeps its direction.
-        @"(?<=\b(?:" + StreetTypes + @")\b\.?)\s+(?:\d{1,3}(?:-?[a-z]|\s[a-df-mo-rt-vx-z])|(?:" + UnitWords + @")(?:\s+(?:apartment|apt|unit|suite|floor))?)" + PartEnds
+        @"(?<=\b(?:" + StreetTypes + @")\b\.?)\s+(?:\d{1,3}(?:-?[a-z]|\s[a-df-mo-rt-vx-z])|(?:" + UnitWords + @")(?:\s+(?:apartment|apt|unit|suite|floor))?)" + PartEnds,
+        // "Main St - Rear", "Broadway/Basement"
+        @"\s*[/-]\s*(?:" + UnitWords + @")(?:\s+(?:apartment|apt|unit|suite|floor))?" + PartEnds
     ];
 
     /// <summary>Plain letters, digits and address punctuation. Look-alike characters would make one building two.</summary>

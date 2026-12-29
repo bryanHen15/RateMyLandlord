@@ -108,7 +108,8 @@ public record RemovedReview(
     [property: JsonPropertyName("property_key")] string Building,
     [property: JsonPropertyName("pros")] string Pros,
     [property: JsonPropertyName("cons")] string Cons,
-    [property: JsonPropertyName("reason")] string Reason);
+    [property: JsonPropertyName("reason")] string Reason,
+    [property: JsonPropertyName("deleted")] bool DeletedByWriter = false);
 
 /// <summary>
 /// Shares reviews between users through Supabase (PostgREST + anonymous auth). Every install signs in
