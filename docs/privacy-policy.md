@@ -14,13 +14,13 @@ Building Rater helps renters look up buildings and management companies and shar
 
 **Proof-of-residence documents.** The app does not currently ask for any. If document checking is added later, this policy will be updated first.
 
-**Limits and blocks.** To stop flooding, we keep the time of each new review you post for one day. If a moderator turns posting off for an account that abused the app, we keep that account's ID on a block list until the account is deleted. We also keep the ID numbers of deleted reviews (not who wrote them) so they can't be reused.
+**Limits and blocks.** To stop flooding, we keep the time of each new review you post. It is removed after a day, the next time anyone posts. If a moderator turns posting off for an account that abused the app, we keep that account's ID on a block list until the account is deleted. We also keep the ID numbers of deleted reviews (not who wrote them) so they can't be reused.
 
 **Rules you accepted.** Which version of the review rules you agreed to, and when, with your anonymous ID.
 
 **Reports and disputes.** If you report a review, we store the reason and your anonymous ID. If you dispute one, we store how you're connected to the building, your explanation, any appeal and your anonymous ID. The person who wrote the review is told the outcome and the moderator's reason, not who disputed it or what they wrote.
 
-If a moderator removes your review and you then delete it, we keep that you can't post another for that building, until you delete your data.
+If a moderator removes your review and you then delete it, we keep the building, the review's ID number and your anonymous ID, so that you can't simply post it again. This lasts until you delete your data.
 
 **Moderation record.** We keep what moderators did (which review, what, why and when). It does not say who wrote the review, and it stays after the review is deleted.
 
@@ -33,11 +33,15 @@ We do not collect your location, contacts, photos, advertising identifiers or an
 - On your device: buildings and reviews you've viewed or written (`landlords.json` in the app's private folder), your saved and recent buildings, reviews you've blocked and the rules you accepted.
 - When shared reviews are on: reviews, buildings, reports, disputes, the moderation record and your anonymous account ID are stored with our database provider, Supabase, in the region chosen for the project.
 
+**Sign-in records.** Our database provider records the IP address and device or browser type of each anonymous sign-in, beside the anonymous ID.
+
+**Backups.** We may keep private backup copies of the database, including sign-in records, for up to 30 days. Something you delete can stay in a backup for that long, and if we ever have to restore one, ask us to delete it again.
+
 ## Your choices
 
 - Edit or delete any review you wrote from the building's page. Deleting removes it from the shared database.
 - **About → Delete my data** removes your reviews, reports and anonymous account from the shared database and clears the app on your device. Disputes you filed about other people's reviews, and buildings you added, stay without your ID. If you keep using the app with shared reviews on, it signs in again with a new anonymous ID.
-- Uninstalling the app removes local data only, and your anonymous sign-in goes with it. Use Delete my data first.
+- Uninstalling the app removes its local files. On iPhone and iPad the anonymous sign-in can stay in the device's keychain. Either way, your reviews stay online, so use Delete my data first.
 
 ## Children
 

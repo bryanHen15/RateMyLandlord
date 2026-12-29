@@ -352,7 +352,11 @@ public static class NycPublicRecords
         address = Regex.Replace(address, "[\\u200B-\\u200F\\u2060\\uFEFF]", "");
         address = Regex.Replace(address, "[\\u2010-\\u2015\\u2212]", "-");
         address = Regex.Replace(address, "[\\u2018\\u2019\\u02BC]", "'");
+        address = Regex.Replace(address, @" ?[()] ?", ", ");   // "(4B)" is read like ", 4B,"
         address = Regex.Replace(address, "\\s+", " ");
+        // A full stop must not hide "4B." or "Rear." from the patterns below.
+        address = Regex.Replace(address, @"(?<=\d-?[a-z]|rear|front|basement|penthouse|floor|fl|upstairs|downstairs)\.+(?=\s*(?:,|$))", "",
+            RegexOptions.IgnoreCase);
 
         foreach (var unit in UnitParts)
             address = Regex.Replace(address, unit, "", RegexOptions.IgnoreCase);
@@ -379,14 +383,14 @@ public static class NycPublicRecords
         // ", 4B", ", 4 B", ", No. 4", ", Basement Apartment" as a part of its own
         @"\s*,\s*(?:\d{1,4}(?:[\s-]?[a-z]|[a-z]{2})?|[a-z][\s-]?\d{1,3}|no\.?\s*\d{1,4}[a-z]?|(?:" + UnitWords + @")(?:\s+(?:apartment|apt|unit|suite|floor))?)" + PartEnds,
         // "Broadway 4B", "Main St - 4B", "Main St/4B". The house number itself and "Route 9W" stay.
-        @"(?<=^\s*\S+\s.*)(?<!\b(?:route|rte|rt|highway|hwy|us|cr)\.?)(?:\s*[/,-]\s*|\s+)\d{1,3}-?[a-z](?=\s*(?:,|$)|\s+(?:bronx|brooklyn|queens|manhattan|staten island)\b|\s+\d{5}\b)",
+        @"(?<=^\s*\S+\s.*)(?<!\b(?:route|rte|rt|highway|hwy|us|cr)\.?)(?:\s*[/,.-]\s*|\s+)\d{1,3}-?[a-z](?=\s*(?:,|$)|\s+(?:bronx|brooklyn|queens|manhattan|staten island)\b|\s+\d{5}\b)",
         // "Sedgwick Ave 4B", "Water St Rear". "County Road 5 E" keeps its direction.
         @"(?<=\b(?:" + StreetTypes + @")\b\.?)\s+(?:\d{1,3}(?:-?[a-z]|\s[a-df-mo-rt-vx-z])|(?:" + UnitWords + @")(?:\s+(?:apartment|apt|unit|suite|floor))?)" + PartEnds
     ];
 
     /// <summary>Plain letters, digits and address punctuation. Look-alike characters would make one building two.</summary>
     internal static bool HasOnlyAddressCharacters(string address) =>
-        Regex.IsMatch(address, @"^[A-Za-z0-9 .,'/&():\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u00FF-]*$");
+        Regex.IsMatch(address, @"^[A-Za-z0-9 .,'/&:\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u00FF-]*$");
 
     private static string? LeadingHouseNumber(string address)
     {

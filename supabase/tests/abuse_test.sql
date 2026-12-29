@@ -161,4 +161,19 @@ select test.as_user(12);
 reset role;
 do $$ begin assert (select count(*) from moderation_log where action = 'block_writer') = 1; end $$;
 
+-- Deleting a removed review doesn't put its writer out of reach.
+set role authenticated;
+select test.as_user(10);
+insert into rule_acceptances (version) values (1);
+select test.save(70, '70 Pine St, Bronx');
+select test.as_user(12);
+select moderate_review(test.id(70)::uuid, 'hide', 'abuse');
+select test.as_user(10);
+delete from reviews where id = test.id(70)::uuid;
+select test.as_user(12);
+select set_author_block(test.id(70)::uuid, true, 'abuse');
+select test.as_user(10);
+select test.fails($q$select test.save(71, '71 Pine St, Bronx')$q$, '42501');
+reset role;
+
 \echo PASS: flooding and take-over checks

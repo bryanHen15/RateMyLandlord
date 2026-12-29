@@ -194,7 +194,9 @@ create trigger reviews_check_content before insert or update on public.reviews
 create or replace function public.check_property_content() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare
-    plain text := regexp_replace(new.address, ' {2,}', ' ', 'g');   -- so extra spaces can't hide a unit
+    -- so extra spaces, or a full stop after "4B" or "Rear", can't hide a unit
+    plain text := regexp_replace(regexp_replace(new.address, ' {2,}', ' ', 'g'),
+        '([0-9]{1,3}-?[a-z]|rear|front|basement|penthouse|floor|fl|upstairs|downstairs)\.+(?=\s*(,|$))', '\1', 'gi');
     roadless text;                                                  -- "Route 9W" is a road, not an apartment
 begin
     roadless := regexp_replace(plain, '\y(route|rte|rt|highway|hwy|us|cr)\y\.?\s*[0-9]{1,3}-?[a-z]\y', 'road', 'gi');
@@ -202,7 +204,7 @@ begin
     if tg_op = 'INSERT' or new.address is distinct from old.address then
         -- Plain letters, digits and address punctuation only: look-alike characters would get their own key
         -- here while the app shows one building, so one account could review it over and over.
-        if plain !~ '^[A-Za-z0-9 .,''/&():À-ÖØ-öø-ÿ-]+$'
+        if plain !~ '^[A-Za-z0-9 .,''/&:À-ÖØ-öø-ÿ-]+$'
            or plain !~ '^\s*[0-9]'
            -- The same shapes the app takes off (NycPublicRecords.UnitParts; cases in tests/unit_cases.tsv).
            or plain ~* '[,\s](apartment|apt|unit|suite|ste)(?![a-z])\.?\s*(no\.?\s*)?#?\s*([a-z-]*[0-9]|[a-z]{1,3}($|[^a-z0-9_À-ÖØ-öø-ÿ-])|front|rear|basement|bsmt|penthouse|ground|upper|lower|left|right|garden|top|attic|cellar)'
@@ -210,7 +212,7 @@ begin
            or plain ~* '[,\s/-]([0-9]{1,2}(st|nd|rd|th)|top|ground|first|second|third|fourth|fifth|sixth|upper|lower|garden)\s+(floor|flr|fl)\y'
            or plain ~* '[,\s/-](ph\s?[0-9]{1,2}[a-z]?|flat\s?[0-9]{1,3}[a-z]?|upstairs|downstairs)\y'
            or plain ~* '[,\s](floor|flr|fl|room|rm)\y\.?\s*(no\.?\s*)?[0-9]{1,4}[a-z]?\y'
-           or roadless ~* '^\s*\S+\s+(.*[\s,/-])?[0-9]{1,3}-?[a-z](?=\s*(,|$)|\s+(bronx|brooklyn|queens|manhattan|staten island)\y|\s+[0-9]{5}\y)'
+           or roadless ~* '^\s*\S+\s+(.*[\s,/.-])?[0-9]{1,3}-?[a-z](?=\s*(,|$)|\s+(bronx|brooklyn|queens|manhattan|staten island)\y|\s+[0-9]{5}\y)'
            or plain ~* ',\s*([0-9]{1,4}([ -]?[a-z]|[a-z]{2})?|[a-z][ -]?[0-9]{1,3}|no\.?\s*[0-9]{1,4}[a-z]?|(rear|front|basement|penthouse|ph)(\s+(apartment|apt|unit|suite|floor))?)(?=\s*(,|$)|\s+(bronx|brooklyn|queens|manhattan|staten island)\y)'
            or plain ~* '\y(st|street|ave|av|avenue|road|rd|blvd|boulevard|place|pl|drive|dr|lane|ln|court|ct|terrace|ter|parkway|pkwy)\y\.?\s+([0-9]{1,3}(-?[a-z]|\s[a-df-mo-rt-vx-z])|(rear|front|basement|penthouse|ph)(\s+(apartment|apt|unit|suite|floor))?)(?=\s*(,|$)|\s+(bronx|brooklyn|queens|manhattan|staten island)\y)' then
             raise exception 'Give the building''s street address, without an apartment or floor.' using errcode = 'check_violation';
@@ -260,7 +262,7 @@ begin
     if auth.uid() is not null and not exists (select 1 from public.reviews where id = new.id) then
         -- One at a time per account, so requests sent together can't all slip under the limit.
         perform pg_advisory_xact_lock(hashtextextended(auth.uid()::text, 0));
-        delete from post_log where author_id = auth.uid() and at <= now() - interval '1 day';
+        delete from post_log where at <= now() - interval '1 day';
         if (select count(*) from post_log where author_id = auth.uid()) >= 5 then
             raise exception 'You can post up to 5 reviews a day.' using errcode = 'check_violation';
         end if;
@@ -296,14 +298,16 @@ create table if not exists public.removed_reviews (
     author_id    uuid not null references auth.users (id) on delete cascade,
     primary key (property_key, author_id)
 );
+alter table public.removed_reviews add column if not exists review_id uuid;
 
 create or replace function public.remember_removal() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
     -- When the whole account is being deleted the user row is already gone, and nothing is kept.
     if old.status = 'hidden' and exists (select 1 from auth.users where id = old.author_id) then
-        insert into removed_reviews (property_key, author_id) values (old.property_key, old.author_id)
-            on conflict do nothing;
+        insert into removed_reviews (property_key, author_id, review_id)
+            values (old.property_key, old.author_id, old.id)
+            on conflict (property_key, author_id) do update set review_id = excluded.review_id;
     end if;
     return null;
 end $$;
@@ -657,6 +661,9 @@ begin
         raise exception 'Give a reason.' using errcode = 'check_violation';
     end if;
     select author_id into who from reviews where id = p_review;
+    if who is null then   -- removed, then deleted by its writer
+        select author_id into who from removed_reviews where review_id = p_review limit 1;
+    end if;
     if who is null then raise exception 'No such review.' using errcode = 'no_data_found'; end if;
     if p_block then
         insert into blocked_authors (user_id) values (who) on conflict do nothing;

@@ -54,8 +54,7 @@ public class ModerationPage : ContentPage
             stack.Add(RatingUi.Muted($"Removed because: {review.Reason}", 13));
             var restore = Decision("↩  Restore", "Why does it go back up? Kept in the log.",
                 note => CloudSync.ModerateAsync(review.ReviewId, "restore", note));
-            restore.HorizontalOptions = LayoutOptions.Start;
-            stack.Add(restore);
+            stack.Add(Row(restore, StopWriter(review.ReviewId)));
             _items.Add(RatingUi.Card(stack));
         }
     }
@@ -79,19 +78,37 @@ public class ModerationPage : ContentPage
         Add("APPEAL FROM THE PERSON WHO DISPUTED", item.FilerAppeal);
         Add("APPEAL FROM THE WRITER", item.AuthorAppeal);
 
-        var row = new HorizontalStackLayout { Spacing = 8 };
         var audience = item.DisputeId is null ? "Kept in the log." : "The writer and whoever disputed it can read this.";
-        row.Add(Decision("✓  Keep", $"Why does it stay up? {audience}", note => item.DisputeId is { } id
+        var keep = Decision("✓  Keep", $"Why does it stay up? {audience}", note => item.DisputeId is { } id
             ? CloudSync.DecideDisputeAsync(id, remove: false, note)
-            : CloudSync.ModerateAsync(item.ReviewId, "restore", note)));
-        row.Add(Decision("✕  Remove", $"Which rule does it break? {audience}", note => item.DisputeId is { } id
+            : CloudSync.ModerateAsync(item.ReviewId, "restore", note));
+        var remove = Decision("✕  Remove", $"Which rule does it break? {audience}", note => item.DisputeId is { } id
             ? CloudSync.DecideDisputeAsync(id, remove: true, note)
-            : CloudSync.ModerateAsync(item.ReviewId, "hide", note)));
+            : CloudSync.ModerateAsync(item.ReviewId, "hide", note));
         var reply = new Button { Text = "🏢  Reply", Style = RatingUi.Style("Chip") };
         reply.Clicked += async (_, _) => await ModeratorActions.PostReplyAsync(this, item.ReviewId);
-        row.Add(reply);
-        stack.Add(row);
+        stack.Add(Row(keep, remove, reply, StopWriter(item.ReviewId)));
         return RatingUi.Card(stack);
+    }
+
+    private Button StopWriter(string reviewId)
+    {
+        var button = new Button { Text = "⛔  Stop writer", Style = RatingUi.Style("Chip") };
+        SemanticProperties.SetDescription(button, "Stop this writer posting");
+        button.Clicked += async (_, _) => await ModeratorActions.BlockWriterAsync(this, reviewId);
+        return button;
+    }
+
+    /// <summary>Buttons side by side, wrapping onto a second line on a phone.</summary>
+    private static FlexLayout Row(params Button[] buttons)
+    {
+        var row = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap };
+        foreach (var button in buttons)
+        {
+            button.Margin = new Thickness(0, 0, 8, 8);
+            row.Add(button);
+        }
+        return row;
     }
 
     private Button Decision(string label, string question, Func<string, Task> decide)
