@@ -37,3 +37,49 @@ public class LooksLikeAddressTests
     [InlineData("Oakwood Property Group")]
     public void Anything_else_is_not(string text) => Assert.False(PropertyStore.LooksLikeAddress(text));
 }
+
+public class AddressKeyTests
+{
+    [Theory]
+    [InlineData("1520 Sedgwick Ave, Bronx")]
+    [InlineData("1520 SEDGWICK AVENUE, Bronx")]
+    [InlineData("1520 Sedgwick Avenue, Bronx, NY")]
+    [InlineData("1520 Sedgwick Ave, Bronx, New York 10453")]
+    [InlineData("1520 Sedgwick Ave, Bronx, NY 10453-1234, USA")]
+    public void One_building_has_one_key(string typed) =>
+        Assert.Equal("1520 sedgwick avenue bronx", PropertyStore.AddressKey(typed));
+
+    [Theory]
+    [InlineData("350 W 42nd St, Manhattan", "350 West 42 Street, New York, NY 10036")]
+    [InlineData("115 Bloomfield St, Hoboken, NJ", "115 Bloomfield Street, Hoboken, New Jersey 07030")]
+    public void Common_spellings_match(string one, string other) =>
+        Assert.Equal(PropertyStore.AddressKey(one), PropertyStore.AddressKey(other));
+
+    [Theory]
+    [InlineData("10 Avenue E, Brooklyn", "10 Avenue East, Brooklyn")]
+    [InlineData("10 Main St, Hoboken, NJ", "10 Main St, Newark, NJ")]
+    [InlineData("10 Main St, Bronx", "12 Main St, Bronx")]
+    [InlineData("89-14 Parsons Blvd, Queens", "8914 Parsons Blvd, Queens")]
+    [InlineData("10 New York Ave, Brooklyn", "10 Manhattan Ave, Brooklyn")]
+    public void Different_buildings_stay_apart(string one, string other) =>
+        Assert.NotEqual(PropertyStore.AddressKey(one), PropertyStore.AddressKey(other));
+
+    [Fact]
+    public void Two_listings_of_one_building_are_merged_without_losing_reviews()
+    {
+        var first = new TenantReview(4, 4, 4, 4, "", "", Id: "a");
+        var second = new TenantReview(2, 2, 2, 2, "", "", Id: "b");
+        var list = new List<LandlordProperty>
+        {
+            new("Landlord not registered", "1520 Sedgwick Avenue, Bronx") { Reviews = [first] },
+            new("Acme", "1520 Sedgwick Ave, Bronx, NY") { Reviews = [first, second] }
+        };
+
+        Assert.True(PropertyStore.MergeDuplicates(list));
+
+        var only = Assert.Single(list);
+        Assert.Equal("Acme", only.LandlordOrManager);
+        Assert.Equal([first, second], only.Reviews);
+        Assert.False(PropertyStore.MergeDuplicates(list));
+    }
+}

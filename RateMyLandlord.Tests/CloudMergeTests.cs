@@ -4,7 +4,7 @@ namespace RateMyLandlord.Tests;
 
 public class CloudMergeTests
 {
-    private const string Key = "10 main st";
+    private const string Key = "10 main street";
 
     private static CloudReview Remote(string id, bool mine = false, int score = 4, string key = Key) =>
         new(id, key, score, score, score, score, "", "", "Former tenant", ["Pests"], true, "Verified", "Lease",

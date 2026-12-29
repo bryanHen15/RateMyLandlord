@@ -363,9 +363,22 @@ public partial class LandlordPage : ContentPage
         var biggestUnselected = all.Where(s => !_selectedNames.Contains(s.Name)).MaxBy(s => s.Buildings);
         var selectedTotal = all.Where(s => _selectedNames.Contains(s.Name)).Sum(s => s.Buildings);
         if (_selectedNames.Count > 0 && biggestUnselected is not null && biggestUnselected.Buildings > selectedTotal)
-            stack.Add(RatingUi.Muted(
-                $"💡  “{biggestUnselected.DisplayName}” has more buildings ({biggestUnselected.Buildings:N0}). " +
-                "If it's the same company, tap it to include them.", 12));
+        {
+            var include = new Button
+            {
+                Text = $"💡  Same company? Add “{biggestUnselected.DisplayName}” ({biggestUnselected.Buildings:N0} buildings)",
+                Style = RatingUi.Style("SecondaryButton"),
+                LineBreakMode = LineBreakMode.WordWrap,
+                HorizontalOptions = LayoutOptions.Start
+            };
+            include.Clicked += async (_, _) =>
+            {
+                _selectedNames.Add(biggestUnselected.Name);
+                _boroughFilter = null;
+                await LoadPortfolioAsync(findNames: false);
+            };
+            stack.Add(include);
+        }
         return stack;
     }
 

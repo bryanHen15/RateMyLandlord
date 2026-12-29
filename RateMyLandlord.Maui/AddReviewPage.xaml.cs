@@ -186,8 +186,9 @@ public partial class AddReviewPage : ContentPage
         _preselected = preselected;
         // The building is already chosen, so the ways of picking a different one are not needed.
         BackButton.IsVisible = true;
-        NotListedButton.IsVisible = AddPropertyCard.IsVisible = false;
-        PropertyPicker.IsEnabled = false;
+        NotListedButton.IsVisible = AddPropertyCard.IsVisible = PickerFrame.IsVisible = false;
+        FixedBuildingLabel.Text = preselected.DisplayTitle;
+        FixedBuildingLabel.IsVisible = true;
     }
 
     /// <summary>Edit an existing review: the form opens filled in and saving replaces the review.</summary>

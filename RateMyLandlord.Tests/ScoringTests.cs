@@ -150,7 +150,7 @@ public class ScoringTests
     public void Unit_numbers_never_reach_the_shared_address(string typed)
     {
         Assert.Equal("10 Main St", PropertyStore.BuildingAddress(typed));
-        Assert.Equal("10 main st", PropertyStore.AddressKey(typed));
+        Assert.Equal("10 main street", PropertyStore.AddressKey(typed));
     }
 
     [Fact]

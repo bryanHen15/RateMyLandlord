@@ -32,7 +32,9 @@
                         <!-- Step 1 -->
                         <VerticalStackLayout Spacing="8">
                             <Label Text="1  ·  WHICH PROPERTY?" Style="{StaticResource FieldLabel}" CharacterSpacing="1" />
-                            <Border Style="{StaticResource InputFrame}">
+                            <!-- Shown instead of the list when the building is already decided. -->
+                            <Label x:Name="FixedBuildingLabel" FontSize="17" FontFamily="OpenSansSemibold" IsVisible="False" />
+                            <Border x:Name="PickerFrame" Style="{StaticResource InputFrame}">
                                 <Picker x:Name="PropertyPicker" FontSize="15" Title="Select your building"
                                         ItemDisplayBinding="{Binding DisplayTitle}"
                                         SemanticProperties.Description="Which property?" />

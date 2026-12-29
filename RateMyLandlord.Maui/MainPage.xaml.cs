@@ -12,9 +12,22 @@ public partial class MainPage : ContentPage
     {
         InitializeComponent();
         BuildSortChips();
-        // Shared reviews arrive in the background; redraw when they do.
-        PropertyStore.Changed += () => MainThread.BeginInvokeOnMainThread(RenderProperties);
-        UserLists.Changed += () => MainThread.BeginInvokeOnMainThread(RenderRecent);
+        // Shared reviews arrive in the background; redraw when they do. Only while on screen, so a page
+        // thrown away by a theme change stops listening.
+        Loaded += (_, _) => Listen(true);
+        Unloaded += (_, _) => Listen(false);
+    }
+
+    private void OnStoreChanged() => MainThread.BeginInvokeOnMainThread(RenderProperties);
+    private void OnListsChanged() => MainThread.BeginInvokeOnMainThread(RenderRecent);
+
+    private void Listen(bool on)
+    {
+        PropertyStore.Changed -= OnStoreChanged;
+        UserLists.Changed -= OnListsChanged;
+        if (!on) return;
+        PropertyStore.Changed += OnStoreChanged;
+        UserLists.Changed += OnListsChanged;
     }
 
     /// <summary>"Jump back in" chips for the last few buildings opened, saved ones marked with ♥.</summary>
@@ -52,7 +65,7 @@ public partial class MainPage : ContentPage
         for (int i = 0; i < SortOptions.Length; i++)
         {
             var index = i;
-            var chip = new Button { Text = SortOptions[i] };
+            var chip = new Button { Text = SortOptions[i], Margin = new Thickness(0, 0, 8, 8) };
             chip.Clicked += (_, _) =>
             {
                 _sortIndex = index;
@@ -197,7 +210,12 @@ public partial class MainPage : ContentPage
             MaximumWidthRequest = 560
         });
 
-        var buttons = new HorizontalStackLayout { Spacing = 10, HorizontalOptions = LayoutOptions.Center, Margin = new Thickness(0, 8, 0, 0) };
+        var buttons = new FlexLayout
+        {
+            Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap,
+            JustifyContent = Microsoft.Maui.Layouts.FlexJustify.Center,
+            Margin = new Thickness(0, 8, 0, 0)
+        };
         var status = new HorizontalStackLayout { Spacing = 10, HorizontalOptions = LayoutOptions.Center, IsVisible = false };
 
         if (looksLikeAddress)
@@ -227,6 +245,8 @@ public partial class MainPage : ContentPage
         };
         buttons.Add(add);
 
+        foreach (var button in buttons.Children.OfType<View>())
+            button.Margin = new Thickness(5, 0, 5, 10);
         stack.Add(buttons);
         stack.Add(status);
         return RatingUi.Card(stack);
