@@ -130,6 +130,7 @@ var first = new TenantReview(3, 3, 3, 3, "Fine.", "", "Former tenant", DateTime.
 PropertyStore.AddReview(other, first);
 var users = Sql("select count(*) from auth.users");
 Check(await CloudSync.UploadAsync(other, first) is null && OnlyReview().Synced, "a build without a keychain can still share");
+Check(OnlyReview().IsWaiting, "a new review says it is waiting straight after posting");
 await CloudSync.SyncAsync();
 Check(int.Parse(Sql("select count(*) from auth.users")) == int.Parse(users) + 1, "and keeps the same sign-in");
 

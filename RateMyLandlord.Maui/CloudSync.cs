@@ -179,7 +179,19 @@ public static class CloudSync
             var session = await EnsureSessionAsync();
             await RecordAcceptanceAsync(session);
             await SaveReviewAsync(session, property, review);
-            MarkSynced(property, review);
+
+            // Ask how the server holds it, so "public within 2 days" shows straight away.
+            CloudReview? stored = null;
+            try
+            {
+                stored = (await GetAllAsync<CloudReview>(session, "public_reviews",
+                    $"select=id,is_waiting,is_hidden,verification,reply&id=eq.{Uri.EscapeDataString(review.Id!)}&order=id.asc")).FirstOrDefault();
+            }
+            catch (Exception ex) // it is saved either way; the next sync fills this in
+            {
+                System.Diagnostics.Debug.WriteLine($"Couldn't read the review back: {ex.Message}");
+            }
+            MarkSynced(property, review, stored);
         }
         catch (RefusedException ex)
         {
@@ -550,7 +562,7 @@ public static class CloudSync
         }
     }
 
-    private static void MarkSynced(LandlordProperty property, TenantReview review) =>
+    private static void MarkSynced(LandlordProperty property, TenantReview review, CloudReview? stored = null) =>
         MainThread.BeginInvokeOnMainThread(() =>
         {
             // Only the copy that was sent: a newer edit still has to go.
@@ -558,7 +570,12 @@ public static class CloudSync
             if (index >= 0 && property.Reviews[index] with { IsWaiting = false, IsHidden = false, Reply = null, Verification = review.Verification }
                     == review with { IsWaiting = false, IsHidden = false, Reply = null })
             {
-                property.Reviews[index] = property.Reviews[index] with { Synced = true };
+                var sent = property.Reviews[index] with { Synced = true };
+                property.Reviews[index] = stored is null ? sent : sent with
+                {
+                    IsWaiting = stored.IsWaiting == true, IsHidden = stored.IsHidden == true, Reply = stored.Reply,
+                    Verification = stored.ToReview().Verification
+                };
                 PropertyStore.NotifyChanged();
             }
         });
