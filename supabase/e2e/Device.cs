@@ -7,6 +7,9 @@ public sealed class Phone
     public Dictionary<string, string> Secrets { get; } = [];
     public Dictionary<string, object> Settings { get; } = [];
     public static Phone Current { get; set; } = new();
+
+    /// <summary>An unsigned development build on a Mac: storing a secret fails.</summary>
+    public bool NoKeychain { get; set; }
 }
 
 public static class CloudConfig
@@ -20,7 +23,12 @@ public sealed class SecureStorage
 {
     public static SecureStorage Default { get; } = new();
     public Task<string?> GetAsync(string key) => Task.FromResult(Phone.Current.Secrets.GetValueOrDefault(key));
-    public Task SetAsync(string key, string value) { Phone.Current.Secrets[key] = value; return Task.CompletedTask; }
+    public Task SetAsync(string key, string value)
+    {
+        if (Phone.Current.NoKeychain) throw new InvalidOperationException("A required entitlement is not present.");
+        Phone.Current.Secrets[key] = value;
+        return Task.CompletedTask;
+    }
     public bool Remove(string key) => Phone.Current.Secrets.Remove(key);
 }
 

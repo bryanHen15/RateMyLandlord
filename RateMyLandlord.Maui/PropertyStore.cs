@@ -103,9 +103,35 @@ public static class PropertyStore
         return string.IsNullOrWhiteSpace(q)
             ? Properties
             : Properties.Where(p =>
-                p.PropertyAddress.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                AddressMatches(p.PropertyAddress, q) ||
                 p.LandlordOrManager.Contains(q, StringComparison.OrdinalIgnoreCase));
     }
+
+    /// <summary>"Ave" finds "Avenue" and the other way round: city records spell the street type out.</summary>
+    internal static bool AddressMatches(string address, string query)
+    {
+        if (address.Contains(query, StringComparison.OrdinalIgnoreCase))
+            return true;
+        var wanted = SpellOut(query);
+        return wanted.Length > 0 && SpellOut(address).Contains(wanted, StringComparison.Ordinal);
+    }
+
+    // A switch, not a static table: touching a static field would run PropertyStore's device-only setup in tests.
+    private static string SpellOut(string text) =>
+        string.Join(' ', Normalize(text).Split(' ').Select(w => w switch
+        {
+            "av" or "ave" => "avenue",
+            "blvd" => "boulevard",
+            "ct" => "court",
+            "dr" => "drive",
+            "ln" => "lane",
+            "pkwy" => "parkway",
+            "pl" => "place",
+            "rd" => "road",
+            "st" => "street",
+            "ter" => "terrace",
+            _ => w
+        }));
 
     /// <summary>Key used to match the same building across spellings, locally and in the shared database.</summary>
     public static string AddressKey(string address) => Normalize(BuildingAddress(address));

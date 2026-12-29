@@ -155,7 +155,7 @@ public static class CloudSync
                 PropertyStore.NotifyChanged();
             });
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
+        catch (Exception ex) // best-effort: nothing here may take the app down
         {
             System.Diagnostics.Debug.WriteLine($"Sync failed: {ex.Message}");
         }
@@ -188,6 +188,11 @@ public static class CloudSync
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
         {
             System.Diagnostics.Debug.WriteLine($"Upload failed, will retry on next sync: {ex.Message}");
+        }
+        catch (Exception ex) // for example, the device refused to store the sign-in
+        {
+            System.Diagnostics.Debug.WriteLine($"Upload failed: {ex}");
+            return "It couldn't be shared from this device. The app will try again later.";
         }
         finally
         {
@@ -282,7 +287,7 @@ public static class CloudSync
     }
 
     /// <summary>This install's anonymous ID, which the database owner adds to the moderators table.</summary>
-    public static Task<string?> MyIdAsync() => SecureStorage.Default.GetAsync(UserIdKey);
+    public static Task<string?> MyIdAsync() => Vault.GetAsync(UserIdKey);
 
     public static Task<List<ModerationItem>> ModerationQueueAsync() =>
         RpcAsync<List<ModerationItem>>("moderation_queue", new { });
@@ -348,7 +353,7 @@ public static class CloudSync
             (await Http.SendAsync(request)).EnsureSuccessStatusCode();
 
             foreach (var key in new[] { AccessTokenKey, RefreshTokenKey, UserIdKey, ExpiresKey })
-                SecureStorage.Default.Remove(key);
+                Vault.Remove(key);
             clearDevice();
             IsModerator = false;
             return !Preferences.Default.Get(LostAccountKey, false);
@@ -425,9 +430,64 @@ public static class CloudSync
     /// <summary>Set when a sign-in was rejected for good: what that account posted can no longer be deleted from here.</summary>
     private const string LostAccountKey = "sb_lost_account";
 
+    /// <summary>
+    /// The sign-in, kept in the device's secure storage. A development build that isn't signed (on a Mac) has no
+    /// keychain to use, so debug builds only fall back to ordinary preferences. Release builds never do.
+    /// </summary>
+    private static class Vault
+    {
+#if DEBUG
+        private const string Fallback = "dev_unsigned_";
+#endif
+
+        public static async Task<string?> GetAsync(string key)
+        {
+#if DEBUG
+            try
+            {
+                if (await SecureStorage.Default.GetAsync(key) is { } value) return value;
+            }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"Secure storage unavailable: {ex.Message}"); }
+            var plain = Preferences.Default.Get(Fallback + key, "");
+            return plain.Length == 0 ? null : plain;
+#else
+            return await SecureStorage.Default.GetAsync(key);
+#endif
+        }
+
+        public static async Task SetAsync(string key, string value)
+        {
+#if DEBUG
+            try
+            {
+                await SecureStorage.Default.SetAsync(key, value);
+                Preferences.Default.Remove(Fallback + key);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Secure storage unavailable: {ex.Message}");
+                Preferences.Default.Set(Fallback + key, value);
+            }
+#else
+            await SecureStorage.Default.SetAsync(key, value);
+#endif
+        }
+
+        public static void Remove(string key)
+        {
+#if DEBUG
+            Preferences.Default.Remove(Fallback + key);
+            try { SecureStorage.Default.Remove(key); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"Secure storage unavailable: {ex.Message}"); }
+#else
+            SecureStorage.Default.Remove(key);
+#endif
+        }
+    }
+
     private static async Task<bool> HasAccountAsync() =>
-        await SecureStorage.Default.GetAsync(RefreshTokenKey) is not null
-        || await SecureStorage.Default.GetAsync(UserIdKey) is not null;
+        await Vault.GetAsync(RefreshTokenKey) is not null
+        || await Vault.GetAsync(UserIdKey) is not null;
 
     /// <summary>The server takes a review only from someone who has accepted the rules.</summary>
     private static async Task RecordAcceptanceAsync(Session session)
@@ -530,10 +590,10 @@ public static class CloudSync
     /// <summary>Anonymous sign-in once per install; tokens live in the platform's secure storage.</summary>
     private static async Task<Session> EnsureSessionAsync(bool allowNewIdentity = true)
     {
-        var access = await SecureStorage.Default.GetAsync(AccessTokenKey);
-        var refresh = await SecureStorage.Default.GetAsync(RefreshTokenKey);
-        var userId = await SecureStorage.Default.GetAsync(UserIdKey);
-        var expires = long.TryParse(await SecureStorage.Default.GetAsync(ExpiresKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out var e) ? e : 0;
+        var access = await Vault.GetAsync(AccessTokenKey);
+        var refresh = await Vault.GetAsync(RefreshTokenKey);
+        var userId = await Vault.GetAsync(UserIdKey);
+        var expires = long.TryParse(await Vault.GetAsync(ExpiresKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out var e) ? e : 0;
 
         if (access is not null && userId is not null && DateTimeOffset.UtcNow.ToUnixTimeSeconds() < expires - 60)
             return new Session(access, userId);
@@ -552,7 +612,7 @@ public static class CloudSync
                 or System.Net.HttpStatusCode.Forbidden && refresh is not null && allowNewIdentity)
         {
             // Refresh token expired or revoked: start a new anonymous identity.
-            SecureStorage.Default.Remove(RefreshTokenKey);
+            Vault.Remove(RefreshTokenKey);
             Preferences.Default.Set(LostAccountKey, true);
             return await EnsureSessionAsync();
         }
@@ -565,10 +625,10 @@ public static class CloudSync
         userId = root.GetProperty("user").GetProperty("id").GetString()!;
         var expiresIn = root.TryGetProperty("expires_in", out var ei) ? ei.GetInt64() : 3600;
 
-        await SecureStorage.Default.SetAsync(AccessTokenKey, access);
-        await SecureStorage.Default.SetAsync(RefreshTokenKey, refresh);
-        await SecureStorage.Default.SetAsync(UserIdKey, userId);
-        await SecureStorage.Default.SetAsync(ExpiresKey, (DateTimeOffset.UtcNow.ToUnixTimeSeconds() + expiresIn).ToString(CultureInfo.InvariantCulture));
+        await Vault.SetAsync(AccessTokenKey, access);
+        await Vault.SetAsync(RefreshTokenKey, refresh);
+        await Vault.SetAsync(UserIdKey, userId);
+        await Vault.SetAsync(ExpiresKey, (DateTimeOffset.UtcNow.ToUnixTimeSeconds() + expiresIn).ToString(CultureInfo.InvariantCulture));
         return new Session(access, userId);
     }
 }
