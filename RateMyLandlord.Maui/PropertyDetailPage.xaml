@@ -117,6 +117,9 @@
                 <Label x:Name="OtherPropertiesHeader" Style="{StaticResource SectionTitle}" Margin="4,8,0,0" IsVisible="False" />
                 <VerticalStackLayout x:Name="OtherPropertiesContainer" Spacing="10" />
 
+                <Button x:Name="RemoveBuildingButton" Text="🗑  Remove this building" Style="{StaticResource SecondaryButton}"
+                        HorizontalOptions="Start" IsVisible="False" Clicked="OnRemoveBuildingClicked" />
+
             </VerticalStackLayout>
         </VerticalStackLayout>
     </ScrollView>

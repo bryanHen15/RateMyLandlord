@@ -83,6 +83,17 @@ public partial class PropertyDetailPage : ContentPage
         SemanticScreenReader.Announce(saved ? "Building saved" : "Removed from saved buildings");
     }
 
+    private async void OnRemoveBuildingClicked(object? sender, EventArgs e)
+    {
+        if (!await DisplayAlertAsync("Remove this building?",
+                "It has no reviews. This only takes it off your list on this device.", "Remove", "Cancel"))
+            return;
+        if (UserLists.IsSaved(_property.PropertyAddress))
+            UserLists.ToggleSaved(_property);
+        if (PropertyStore.RemoveEmptyProperty(_property))
+            await Navigation.PopAsync();
+    }
+
     private async void OnViewLandlordClicked(object? sender, EventArgs e) =>
         await OpenLandlordAsync(_property.LandlordOrManager);
 
@@ -494,6 +505,8 @@ public partial class PropertyDetailPage : ContentPage
 
     private void RenderDetails()
     {
+        // Only a building on this device's own list, with nothing anyone has written about it.
+        RemoveBuildingButton.IsVisible = _property.Reviews.Count == 0 && PropertyStore.Properties.Contains(_property);
         AddressLabel.Text = _property.PropertyAddress;
         RenderLandlordCard();
 

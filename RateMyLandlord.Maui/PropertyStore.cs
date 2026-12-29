@@ -44,6 +44,16 @@ public static class PropertyStore
         Save();
     }
 
+    /// <summary>Takes a building with no reviews off this device, for one added by mistake.</summary>
+    public static bool RemoveEmptyProperty(LandlordProperty property)
+    {
+        if (property.Reviews.Count > 0 || !Properties.Remove(property))
+            return false;
+        Save();
+        Changed?.Invoke();
+        return true;
+    }
+
     /// <summary>Takes the person's own reviews off this device, with any building that only they had reviewed.</summary>
     public static void DeleteMyData()
     {
