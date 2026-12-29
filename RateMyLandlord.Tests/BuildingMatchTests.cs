@@ -92,3 +92,36 @@ public class BuildingMatchTests
         Assert.Null(Pick("89-14 Parsons Blvd, Flushing", parsons));
     }
 }
+
+public class BuildingLookAlikeTests
+{
+    [Theory]
+    [InlineData("500 Broadway", "BROADWAY TERRACE", "Manhattan")]
+    [InlineData("10 Park Avenue", "PARK AVENUE SOUTH", "Manhattan")]
+    [InlineData("10 Central Park", "CENTRAL PARK WEST", "Manhattan")]
+    [InlineData("400 Clinton Place", "LINTON PLACE", "Bronx")]
+    [InlineData("20 Sherman Avenue", "HERMAN AVENUE", "Bronx")]
+    [InlineData("10 Broadway", "EAST BROADWAY", "Manhattan")]
+    [InlineData("500 8th Street", "EAST 8 STREET", "Brooklyn")]
+    public void A_different_street_is_refused(string typed, string street, string borough)
+    {
+        var number = typed.Split(' ')[0];
+        Assert.Null(NycPublicRecords.PickBuilding(typed, Answer(number, street, borough)));
+    }
+
+    [Theory]
+    [InlineData("500 Fordham Road, Bronx", "EAST FORDHAM ROAD", "Bronx")]
+    [InlineData("500 149th Street, Bronx", "EAST 149 STREET", "Bronx")]
+    [InlineData("500 Broadway Terrace", "BROADWAY TERRACE", "Manhattan")]
+    public void A_direction_left_off_is_still_found(string typed, string street, string borough) =>
+        Assert.NotNull(NycPublicRecords.PickBuilding(typed, Answer("500", street, borough)));
+
+    private static JsonElement Answer(string number, string street, string borough) => JsonSerializer.SerializeToElement(new
+    {
+        features = new[]
+        {
+            new { properties = new { housenumber = number, street, borough, name = $"{number} {street}",
+                addendum = new { pad = new { bbl = "2000000001", bin = "2000001" } } } }
+        }
+    });
+}

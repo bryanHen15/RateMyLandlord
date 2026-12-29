@@ -281,12 +281,23 @@ public static class NycPublicRecords
         bool StartsWith(List<string> longer, List<string> shorter) =>
             shorter.Count > 0 && shorter.Count <= longer.Count && shorter.Select((w, i) => SameWord(w, longer[i])).All(x => x);
         var exact = typed.Count == actual.Count && StartsWith(typed, actual);
-        // "Sedgwick" for "Sedgwick Avenue", or "42nd Street" for "West 42 Street".
-        var direction = actual.Count > 1 && actual[0] is "north" or "south" or "east" or "west";
-        if (!exact && !StartsWith(actual, typed) && !(direction && typed.SequenceEqual(actual.Skip(1))))
+        // "Sedgwick" for "Sedgwick Avenue": only the street type may be left off. "Central Park" is not
+        // "Central Park West", and "Broadway" is a whole name, not the start of "Broadway Terrace".
+        var typeLeftOff = actual.Count == typed.Count + 1 && StreetTypeWords.Contains(actual[^1]) && StartsWith(actual, typed)
+                          && typed is not ["broadway"] and not ["bowery"];
+        // "42nd Street" for "West 42 Street", only where there is no plain "42 Street" to mix it up with.
+        var direction = actual.Count > 1 && actual[0] is "north" or "south" or "east" or "west" && actual[1].All(char.IsDigit)
+                        && borough is "Manhattan" or "Bronx";
+        // The same for "Fordham Road" and "East Fordham Road" in the Bronx.
+        direction |= borough == "Bronx" && actual.Count > 2 && actual[0] is "east" or "west" && StreetTypeWords.Contains(actual[^1])
+                     && actual[1] is not ("broadway" or "end");
+        if (!exact && !typeLeftOff && !(direction && typed.SequenceEqual(actual.Skip(1))))
             return null;
         return InPlace(place, borough, neighbourhood, zip) ? exact : null;
     }
+
+    private static readonly string[] StreetTypeWords =
+        ["avenue", "street", "road", "boulevard", "place", "drive", "lane", "court", "terrace", "parkway"];
 
     private static List<string> StreetWords(string street) =>
         // The leading 0 stands in for the house number, so "42nd" at the start of the street is read as "42".
@@ -298,7 +309,7 @@ public static class NycPublicRecords
             _ => w
         }).ToList();
 
-    /// <summary>Equal, or one letter added or dropped in a long name ("Sedgewick"). A changed letter is another street.</summary>
+    /// <summary>Equal, or an "e" added or dropped in a long name ("Sedgewick"). Any other letter is another street.</summary>
     private static bool SameWord(string a, string b)
     {
         if (a == b) return true;
@@ -306,7 +317,7 @@ public static class NycPublicRecords
         var (shorter, longer) = a.Length < b.Length ? (a, b) : (b, a);
         var i = 0;
         while (i < shorter.Length && shorter[i] == longer[i]) i++;
-        return shorter[i..] == longer[(i + 1)..];
+        return longer[i] == 'e' && shorter[i..] == longer[(i + 1)..];
     }
 
     private static bool InPlace(string place, string borough, string neighbourhood, string zip)
@@ -329,23 +340,41 @@ public static class NycPublicRecords
     // a number, a few letters, or "rear"/"basement" and the like.
     internal static string CleanAddress(string address)
     {
+        // Pasted text brings look-alike spaces, dashes and apostrophes; the database only takes the plain ones.
+        address = address.Normalize(System.Text.NormalizationForm.FormC);
+        address = Regex.Replace(address, "[\\u200B-\\u200F\\u2060\\uFEFF]", "");
+        address = Regex.Replace(address, "[\\u2010-\\u2015\\u2212]", "-");
+        address = Regex.Replace(address, "[\\u2018\\u2019\\u02BC]", "'");
+        address = Regex.Replace(address, "\\s+", " ");
+
         foreach (var unit in UnitParts)
             address = Regex.Replace(address, unit, "", RegexOptions.IgnoreCase);
         return address.Trim();
     }
 
     // The database refuses an address that still has one of these (check_property_content in supabase/schema.sql).
+    // Both are tested against supabase/tests/unit_cases.tsv.
+    private const string StreetTypes = "st|street|ave|av|avenue|road|rd|blvd|boulevard|place|pl|drive|dr|lane|ln|court|ct|terrace|ter|parkway|pkwy";
+    private const string UnitWords = "rear|front|basement|penthouse|ph";
+    private const string PartEnds = @"(?=\s*(?:,|$)|\s+(?:bronx|brooklyn|queens|manhattan|staten island)\b)";
+
     private static readonly string[] UnitParts =
     [
-        // "Apt 4B", "Unit No. 2", "#12"
-        @"[,\s]+(?:(?:apartment|apt|unit|suite|ste)(?![a-z])\.?\s*(?:no\.?\s*)?#?\s*(?=[a-z-]*\d|[a-z]{1,3}(?![\w-])|front|rear|basement|bsmt|penthouse|ground|upper|lower|left|right|garden|top|attic|cellar)|#\s*)[\w-]+",
-        // ", 4B," ", Floor 2" ", Rear" as a part of its own
-        @"\s*,\s*(?:\d{1,4}[a-z]{0,2}|[a-z]-?\d{1,3}|rear|front|basement|penthouse|ph|(?:floor|fl)\.?\s*\d{1,2})(?=\s*(?:,|$))",
+        // "Apt 4B", "Apt 4 B", "Unit No. 2", "#12"
+        @"[,\s]+(?:(?:apartment|apt|unit|suite|ste)(?![a-z])\.?\s*(?:no\.?\s*)?#?\s*(?=[a-z-]*\d|[a-z]{1,3}(?![\w-])|front|rear|basement|bsmt|penthouse|ground|upper|lower|left|right|garden|top|attic|cellar)|#\s*)[\w-]+(?:[ -][a-z](?=\s*(?:,|$)))?",
         // "3rd floor"
         @"[,\s]+\d{1,2}(?:st|nd|rd|th)\s+(?:floor|fl)\b\.?",
-        // "Sedgwick Ave 4B"
-        @"(?<=\b(?:st|street|ave|av|avenue|road|rd|blvd|boulevard|place|pl|drive|dr|lane|ln|court|ct|terrace|ter|parkway|pkwy)\.?)\s+\d{1,3}[a-z]\b(?=\s*(?:,|$))"
+        // "Floor 2", "Fl. 2", "Room 4"
+        @"[,\s]+(?:floor|fl|room|rm)\b\.?\s*(?:no\.?\s*)?\d{1,4}[a-z]?\b",
+        // ", 4B", ", 4 B", ", No. 4", ", Basement Apartment" as a part of its own
+        @"\s*,\s*(?:\d{1,4}(?:[\s-]?[a-z]|[a-z]{2})?|[a-z][\s-]?\d{1,3}|no\.?\s*\d{1,4}[a-z]?|(?:" + UnitWords + @")(?:\s+(?:apartment|apt|unit|suite|floor))?)" + PartEnds,
+        // "Sedgwick Ave 4B", "Water St Rear". "County Road 5 E" keeps its direction.
+        @"(?<=\b(?:" + StreetTypes + @")\b\.?)\s+(?:\d{1,3}(?:-?[a-z]|\s[a-df-mo-rt-vx-z])|(?:" + UnitWords + @")(?:\s+(?:apartment|apt|unit|suite|floor))?)" + PartEnds
     ];
+
+    /// <summary>Plain letters, digits and address punctuation. Look-alike characters would make one building two.</summary>
+    internal static bool HasOnlyAddressCharacters(string address) =>
+        Regex.IsMatch(address, @"^[A-Za-z0-9 .,'/&():\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u00FF-]*$");
 
     private static string? LeadingHouseNumber(string address)
     {

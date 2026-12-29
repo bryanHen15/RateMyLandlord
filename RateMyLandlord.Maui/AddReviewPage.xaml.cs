@@ -280,7 +280,8 @@ public partial class AddReviewPage : ContentPage
             return;
         }
 
-        if (!PropertyStore.LooksLikeAddress(address))
+        if (!PropertyStore.LooksLikeAddress(address)
+            || !NycPublicRecords.HasOnlyAddressCharacters(PropertyStore.BuildingAddress(address)))
         {
             await DisplayAlertAsync("Check the address",
                 "Start with the building number and street, for example \"1520 Sedgwick Ave, Bronx\".", "OK");

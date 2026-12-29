@@ -19,6 +19,32 @@ begin
     assert (select count(*) from address_cases) >= 30, 'the cases did not load';
 end $$;
 
+-- The database refuses every address the app would take something off, and accepts what the app keeps.
+create temp table unit_cases (kept text, typed text);
+\copy unit_cases from 'unit_cases.tsv'
+do $$
+declare
+    c record;
+    problem text := '';
+begin
+    for c in select * from unit_cases loop
+        begin
+            insert into properties (address_key, address, landlord) values ('unit case', c.kept, 'Acme');
+            delete from properties where address_key = 'unit case';
+        exception when check_violation then problem := problem || E'\nrefused but fine: ' || c.kept;
+        end;
+        continue when c.typed = c.kept;
+        begin
+            insert into properties (address_key, address, landlord) values ('unit case', c.typed, 'Acme');
+            delete from properties where address_key = 'unit case';
+            problem := problem || E'\naccepted with unit details: ' || c.typed;
+        exception when check_violation then null;
+        end;
+    end loop;
+    assert problem = '', 'unit cases:' || problem;
+    assert (select count(*) from unit_cases) >= 30, 'the cases did not load';
+end $$;
+
 -- The filter agrees with the app on every shared case.
 create temp table cases (expected text, body text);
 \copy cases from 'content_cases.tsv'

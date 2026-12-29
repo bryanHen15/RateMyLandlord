@@ -47,6 +47,10 @@ select test.fails($q$select test.save(1, '1 Elm St Apt. No. 4B')$q$, '23514');
 select test.fails($q$select test.save(1, '1 Elm St #12')$q$, '23514');
 select test.fails($q$select test.save(1, '1 Elm St 4B, Bronx')$q$, '23514');
 select test.fails($q$select test.save(1, 'Elm Street')$q$, '23514');
+select test.fails($q$select test.save(1, '1 Elm St, 4  B')$q$, '23514');
+-- A look-alike character would get its own key here but the same listing in the app.
+select test.fails(format('select test.save(1, %L)', '1 Elm St' || chr(1456) || ', Bronx'), '23514');
+select test.fails(format('select test.save(1, %L)', '1 Elm' || chr(160) || 'St, Bronx'), '23514');
 -- Ordinary addresses that look a bit like those still work.
 select test.save(1, '10 Steinway Street, Queens');
 select test.save(2, '1 United Nations Plaza, Manhattan, 10017');
@@ -75,7 +79,7 @@ select test.save(30, '20 Oak Ave, Bronx', '{}', 'Landlord not registered');
 reset role;
 do $$ begin assert (select landlord from properties where address_key = '20 oak avenue bronx') = 'Landlord not registered'; end $$;
 set role authenticated;
--- A real company name replaces a "not registered" placeholder, but not another company's name.
+-- A later account can't rename it, even from a "not registered" placeholder.
 select test.as_user(4);
 insert into rule_acceptances (version) values (1);
 select test.save(40, '20 Oak Ave, Bronx', '{}', 'Real Owner LLC');
@@ -83,7 +87,7 @@ select test.as_user(5);
 insert into rule_acceptances (version) values (1);
 select test.save(50, '20 Oak Ave, Bronx', '{}', 'Rival LLC');
 reset role;
-do $$ begin assert (select landlord from properties where address_key = '20 oak avenue bronx') = 'Real Owner LLC'; end $$;
+do $$ begin assert (select landlord from properties where address_key = '20 oak avenue bronx') = 'Landlord not registered'; end $$;
 set role authenticated;
 
 -- A moderator can put a wrong name right; nobody else can.
@@ -94,7 +98,7 @@ select set_landlord(test.id(40)::uuid, 'Right Company LLC', 'city registration c
 reset role;
 do $$ begin
     assert (select landlord from properties where address_key = '20 oak avenue bronx') = 'Right Company LLC';
-    assert (select reason from moderation_log where action = 'set_landlord') = 'city registration checked (was: Real Owner LLC)';
+    assert (select reason from moderation_log where action = 'set_landlord') = 'city registration checked (was: Landlord not registered)';
 end $$;
 
 -- New words can be reported and disputed again, and an old company reply says it is old.

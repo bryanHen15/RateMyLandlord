@@ -62,6 +62,7 @@ declare
     i     int;
     n     int;
 begin
+    a := btrim(regexp_replace(a, '\s+', ' ', 'g'));   -- the app does the same before working out its key
     words := regexp_split_to_array(btrim(regexp_replace(lower(a), '[^[:alnum:]]+', ' ', 'g')), ' ');
     n := coalesce(array_length(words, 1), 0);
     for i in 1 .. n loop
@@ -190,15 +191,21 @@ create trigger reviews_check_content before insert or update on public.reviews
 
 create or replace function public.check_property_content() returns trigger
 language plpgsql security definer set search_path = public as $$
+declare
+    plain text := regexp_replace(new.address, ' {2,}', ' ', 'g');   -- so extra spaces can't hide a unit
 begin
     -- An apartment or floor next to a review points at the person who wrote it. The app takes these off.
     if tg_op = 'INSERT' or new.address is distinct from old.address then
-        if new.address !~ '^\s*[0-9]'
-           or new.address ~* '[,\s](apartment|apt|unit|suite|ste)(?![a-z])\.?\s*(no\.?\s*)?#?\s*([a-z-]*[0-9]|[a-z]{1,3}($|[^a-z0-9_-])|front|rear|basement|bsmt|penthouse|ground|upper|lower|left|right|garden|top|attic|cellar)'
-           or new.address ~ '#'
-           or new.address ~* ',\s*([0-9]{1,4}[a-z]{0,2}|[a-z]-?[0-9]{1,3}|rear|front|basement|penthouse|ph|(floor|fl)\.?\s*[0-9]{1,2})\s*(,|$)'
-           or new.address ~* '\y[0-9]{1,2}(st|nd|rd|th)\s+(floor|fl)\y'
-           or new.address ~* '\y(st|street|ave|av|avenue|road|rd|blvd|boulevard|place|pl|drive|dr|lane|ln|court|ct|terrace|ter|parkway|pkwy)\.?\s+[0-9]{1,3}[a-z]\s*(,|$)' then
+        -- Plain letters, digits and address punctuation only: look-alike characters would get their own key
+        -- here while the app shows one building, so one account could review it over and over.
+        if plain !~ '^[A-Za-z0-9 .,''/&():À-ÖØ-öø-ÿ-]+$'
+           or plain !~ '^\s*[0-9]'
+           -- The same shapes the app takes off (NycPublicRecords.UnitParts; cases in tests/unit_cases.tsv).
+           or plain ~* '[,\s](apartment|apt|unit|suite|ste)(?![a-z])\.?\s*(no\.?\s*)?#?\s*([a-z-]*[0-9]|[a-z]{1,3}($|[^a-z0-9_À-ÖØ-öø-ÿ-])|front|rear|basement|bsmt|penthouse|ground|upper|lower|left|right|garden|top|attic|cellar)'
+           or plain ~* '\y[0-9]{1,2}(st|nd|rd|th)\s+(floor|fl)\y'
+           or plain ~* '[,\s](floor|fl|room|rm)\y\.?\s*(no\.?\s*)?[0-9]{1,4}[a-z]?\y'
+           or plain ~* ',\s*([0-9]{1,4}([ -]?[a-z]|[a-z]{2})?|[a-z][ -]?[0-9]{1,3}|no\.?\s*[0-9]{1,4}[a-z]?|(rear|front|basement|penthouse|ph)(\s+(apartment|apt|unit|suite|floor))?)(?=\s*(,|$)|\s+(bronx|brooklyn|queens|manhattan|staten island)\y)'
+           or plain ~* '\y(st|street|ave|av|avenue|road|rd|blvd|boulevard|place|pl|drive|dr|lane|ln|court|ct|terrace|ter|parkway|pkwy)\y\.?\s+([0-9]{1,3}(-?[a-z]|\s[a-df-mo-rt-vx-z])|(rear|front|basement|penthouse|ph)(\s+(apartment|apt|unit|suite|floor))?)(?=\s*(,|$)|\s+(bronx|brooklyn|queens|manhattan|staten island)\y)' then
             raise exception 'Give the building''s street address, without an apartment or floor.' using errcode = 'check_violation';
         end if;
     end if;
@@ -368,16 +375,14 @@ begin
         raise exception 'A moderator removed your review of this building, so a new one can''t be posted.'
             using errcode = 'insufficient_privilege';
     end if;
-    -- The first review names the building. The name is taken again if every review of it is gone, and a
-    -- "not listed" placeholder gives way to a real company name.
+    -- The first review names the building. The name is taken again only if every review of it is gone;
+    -- otherwise a second account could rename it, so fixing a name is for moderators (set_landlord).
     insert into properties as p (address_key, address, landlord) values (building, p_address, p_landlord)
         on conflict (address_key) do update set
             address  = case when exists (select 1 from reviews x where x.property_key = p.address_key)
                             then p.address else excluded.address end,
             landlord = excluded.landlord
-        where not exists (select 1 from reviews x where x.property_key = p.address_key)
-           or (p.landlord in ('Landlord not registered', 'Landlord not listed', 'Private individual')
-               and excluded.landlord not in ('Landlord not registered', 'Landlord not listed', 'Private individual'));
+        where not exists (select 1 from reviews x where x.property_key = p.address_key);
     insert into reviews (id, property_key, maintenance, communication, habitability, lease_fairness, pros, cons,
                          tenancy_status, tags, would_rent_again, proof_type)
     values (r.id, r.property_key, r.maintenance, r.communication, r.habitability, r.lease_fairness,
@@ -831,3 +836,33 @@ grant select on public.public_reviews, public.public_properties to authenticated
 --   select post_reply('<review id>', 'the company''s words', 'how you checked who sent it');
 --   select set_landlord('<review id>', 'Right Company LLC', 'how you know');
 -- Make yourself a moderator from the app: insert into moderators values ('<your user id>');
+
+-- Buildings saved before the server worked out keys move to the new key, so their one-review-per-person
+-- limit and any moderator removal still apply. A review that would collide with another by the same
+-- person stays where it is. Safe to run again.
+do $$
+declare
+    p record;
+    k text;
+begin
+    alter table public.properties disable trigger user;
+    alter table public.reviews disable trigger user;
+    for p in select * from public.properties where address_key <> public.address_key(address) loop
+        k := public.address_key(p.address);
+        continue when k = '';
+        insert into public.properties (address_key, address, landlord, created_by, created_at)
+            values (k, p.address, p.landlord, p.created_by, p.created_at)
+            on conflict do nothing;
+        update public.reviews r set property_key = k
+            where r.property_key = p.address_key
+              and not exists (select 1 from public.reviews x where x.property_key = k and x.author_id = r.author_id);
+        insert into public.removed_reviews (property_key, author_id)
+            select k, author_id from public.removed_reviews where property_key = p.address_key
+            on conflict do nothing;
+        delete from public.properties
+            where address_key = p.address_key
+              and not exists (select 1 from public.reviews where property_key = p.address_key);
+    end loop;
+    alter table public.properties enable trigger user;
+    alter table public.reviews enable trigger user;
+end $$;
