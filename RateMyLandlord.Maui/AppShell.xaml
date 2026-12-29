@@ -10,19 +10,23 @@
         <ShellContent
             Title="Search"
             ContentTemplate="{DataTemplate local:MainPage}"
-            Route="SearchPage" />
+            Route="SearchPage"
+            Icon="tab_search.png" />
         <ShellContent
             Title="Saved"
             ContentTemplate="{DataTemplate local:SavedPage}"
-            Route="SavedPage" />
+            Route="SavedPage"
+            Icon="tab_saved.png" />
         <ShellContent
             Title="Write a review"
             ContentTemplate="{DataTemplate local:AddReviewPage}"
-            Route="AddReviewPage" />
+            Route="AddReviewPage"
+            Icon="tab_write.png" />
         <ShellContent
             Title="About"
             ContentTemplate="{DataTemplate local:AboutPage}"
-            Route="AboutPage" />
+            Route="AboutPage"
+            Icon="tab_about.png" />
     </TabBar>
 
 </Shell>
