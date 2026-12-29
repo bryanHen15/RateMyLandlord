@@ -5,12 +5,13 @@ namespace RateMyLandlord.Maui;
 /// <summary>Property summary cards shared by the search page and landlord pages.</summary>
 public static class PropertyCards
 {
-    /// <summary>Makes a card tappable and highlights its border on hover (desktop) so it feels clickable.</summary>
-    public static Border MakeClickable(Border card, Func<Task> onTap)
+    /// <summary>
+    /// Makes a card tappable (touch, mouse, and Enter/Space when focused with Tab) and highlights its
+    /// border on hover so it feels clickable. <paramref name="description"/> is what screen readers say.
+    /// </summary>
+    public static Border MakeClickable(Border card, Func<Task> onTap, string? description = null, string hint = "Opens details")
     {
-        var tap = new TapGestureRecognizer();
-        tap.Tapped += async (_, _) => await onTap();
-        card.GestureRecognizers.Add(tap);
+        A11y.MakeActivatable(card, onTap, description, hint);
 
         var hover = new PointerGestureRecognizer();
         hover.PointerEntered += (_, _) => card.ThemedBrush(Border.StrokeProperty, "Primary", "PrimaryDark");
@@ -78,8 +79,12 @@ public static class PropertyCards
         grid.Add(new Label { Text = "›", FontSize = 30, VerticalOptions = LayoutOptions.Center }
             .Themed(Label.TextColorProperty, "MutedLight", "MutedDark"), 2);
 
+        var spoken = $"{prop.PropertyAddress}. " +
+                     (showLandlord ? $"Managed by {prop.LandlordOrManager}. " : "") +
+                     RatingUi.Spoken(summary.OverallAverage, summary.ReviewCount) + "." +
+                     (UserLists.IsSaved(prop.PropertyAddress) ? " Saved." : "");
         return MakeClickable(RatingUi.Card(grid, new Thickness(18, 16)),
-            () => navigation.PushAsync(new PropertyDetailPage(prop)));
+            () => navigation.PushAsync(new PropertyDetailPage(prop)), spoken, "Opens building details");
     }
 
     /// <summary>Pill describing open HPD violations, e.g. "⚠️ 71 immediately hazardous · 33 hazardous HPD violations open".</summary>

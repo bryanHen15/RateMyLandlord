@@ -17,15 +17,12 @@ public partial class PropertyDetailPage : ContentPage
         SizeChanged += (_, _) => RatingUi.StackWhenNarrow(HeroGrid, ScoreCard, Width);
         _property = property;
 
-        // Header pill acts as a button: tap opens the landlord page, hover brightens it.
-        var landlordTap = new TapGestureRecognizer();
-        landlordTap.Tapped += async (_, _) => await OpenLandlordAsync(_property.LandlordOrManager);
-        LandlordPill.GestureRecognizers.Add(landlordTap);
+        // Header pill acts as a button: tap / Enter opens the landlord page, hover brightens it.
+        A11y.MakeActivatable(LandlordPill, () => OpenLandlordAsync(_property.LandlordOrManager), hint: "Opens the landlord's page");
         var hover = new PointerGestureRecognizer();
-        hover.PointerEntered += (_, _) => LandlordPill.BackgroundColor = Color.FromArgb("#40FFFFFF");
-        hover.PointerExited += (_, _) => LandlordPill.BackgroundColor = Color.FromArgb("#26FFFFFF");
+        hover.PointerEntered += (_, _) => LandlordPill.ThemedBrush(Border.StrokeProperty, "Primary", "PrimaryDark");
+        hover.PointerExited += (_, _) => LandlordPill.ThemedBrush(Border.StrokeProperty, "BorderLight", "BorderDark");
         LandlordPill.GestureRecognizers.Add(hover);
-        SemanticProperties.SetDescription(LandlordPill, "View landlord");
 
         if (preloadedRecords is not null)
         {
@@ -40,6 +37,8 @@ public partial class PropertyDetailPage : ContentPage
         base.OnAppearing();
         PropertyStore.Changed += OnStoreChanged;
         RenderDetails();
+        UserLists.AddRecent(_property);
+        UpdateSaveButton();
 
         if (!_recordsRequested)
         {
@@ -61,6 +60,23 @@ public partial class PropertyDetailPage : ContentPage
         RenderDetails();
     });
 
+    // ---------- Save (♡) ----------
+
+    private void UpdateSaveButton()
+    {
+        var saved = UserLists.IsSaved(_property.PropertyAddress);
+        SaveButton.Text = saved ? "♥  Saved" : "♡  Save";
+        SaveButton.Style = RatingUi.Style(saved ? "HeroButtonActive" : "HeroButton");
+        SemanticProperties.SetDescription(SaveButton, saved ? "Saved. Remove from saved buildings" : "Save this building");
+    }
+
+    private void OnSaveClicked(object? sender, EventArgs e)
+    {
+        var saved = UserLists.ToggleSaved(_property);
+        UpdateSaveButton();
+        SemanticScreenReader.Announce(saved ? "Building saved" : "Removed from saved buildings");
+    }
+
     private async void OnViewLandlordClicked(object? sender, EventArgs e) =>
         await OpenLandlordAsync(_property.LandlordOrManager);
 
@@ -78,6 +94,7 @@ public partial class PropertyDetailPage : ContentPage
 
         var name = _property.LandlordOrManager;
         LandlordLabel.Text = name;
+        SemanticProperties.SetDescription(LandlordPill, $"Managed by {name}. View landlord");
         LandlordCardName.Text = name;
 
         var words = LandlordRecords.NormalizeName(name).Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -116,7 +133,7 @@ public partial class PropertyDetailPage : ContentPage
         PublicRecordsContainer.Children.Clear();
         PublicRecordsContainer.Add(PublicRecordsHeader());
         var loading = new HorizontalStackLayout { Spacing = 12 };
-        loading.Add(new ActivityIndicator { IsRunning = true, WidthRequest = 22, HeightRequest = 22, Color = RatingUi.Res("Primary") });
+        loading.Add(new ActivityIndicator { IsRunning = true, WidthRequest = 22, HeightRequest = 22, Color = RatingUi.Brand });
         loading.Add(RatingUi.Muted("Checking NYC housing records… this can take a few seconds."));
         PublicRecordsContainer.Add(loading);
 
@@ -192,26 +209,16 @@ public partial class PropertyDetailPage : ContentPage
         if (report.BuildingsOnLot > 1)
             PublicRecordsContainer.Add(ScopeToggle(report));
 
-        // Open violations by severity
-        // Wraps to two rows on phones instead of squeezing four tiles across.
-        var tiles = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap, Margin = new Thickness(0, 0, -10, -10) };
-        foreach (var tile in new[]
-                 {
-                     StatTile(v.OpenC.ToString(), "Open: immediately hazardous", v.OpenC > 0 ? RatingUi.Poor : RatingUi.Good),
-                     StatTile(v.OpenB.ToString(), "Open: hazardous", v.OpenB > 0 ? RatingUi.Okay : RatingUi.Good),
-                     StatTile(v.OpenA.ToString(), "Open: non-hazardous", RatingUi.Res("MutedLight")),
-                     StatTile(report.Total311.ToString(),
-                         buildingOnly ? "311 housing complaints (12 mo, whole lot)" : "311 housing complaints (12 mo)",
-                         report.Total311 > 10 ? RatingUi.Okay : RatingUi.Res("MutedLight"))
-                 })
-        {
-            tile.Margin = new Thickness(0, 0, 10, 10);
-            tile.MinimumWidthRequest = 140;
-            FlexLayout.SetGrow(tile, 1);
-            FlexLayout.SetBasis(tile, new Microsoft.Maui.Layouts.FlexBasis(0.22f, true));
-            tiles.Add(tile);
-        }
-        PublicRecordsContainer.Add(tiles);
+        // Open violations by severity: four across on desktop, two by two on phones.
+        PublicRecordsContainer.Add(RatingUi.TileGrid(
+        [
+            StatTile(v.OpenC.ToString(), "Open: immediately hazardous", v.OpenC > 0 ? RatingUi.Poor : RatingUi.Good),
+            StatTile(v.OpenB.ToString(), "Open: hazardous", v.OpenB > 0 ? RatingUi.Okay : RatingUi.Good),
+            StatTile(v.OpenA.ToString(), "Open: non-hazardous", RatingUi.ColorFor(0)),
+            StatTile(report.Total311.ToString(),
+                buildingOnly ? "311 housing complaints (12 mo, whole lot)" : "311 housing complaints (12 mo)",
+                report.Total311 > 10 ? RatingUi.Okay : RatingUi.ColorFor(0))
+        ]));
 
         var where = report.BuildingsOnLot <= 1 ? "" : buildingOnly ? "In this building: " : "Across the whole lot: ";
         PublicRecordsContainer.Add(RatingUi.Muted(
@@ -256,7 +263,7 @@ public partial class PropertyDetailPage : ContentPage
                 {
                     "C" => (RatingUi.Poor, "Class C · immediately hazardous"),
                     "B" => (RatingUi.Okay, "Class B · hazardous"),
-                    _ => (RatingUi.Res("MutedLight"), "Class A · non-hazardous")
+                    _ => (RatingUi.MutedText, "Class A · non-hazardous")
                 };
                 var row = new VerticalStackLayout { Spacing = 2 };
                 var meta = new HorizontalStackLayout { Spacing = 8 };
@@ -283,9 +290,8 @@ public partial class PropertyDetailPage : ContentPage
                 text.Spans.Add(new Span { Text = $"{name}  ›", FontFamily = "OpenSansSemibold", TextDecorations = TextDecorations.Underline }
                     .Themed(Span.TextColorProperty, "Primary", "PrimaryDark"));
                 var link = new Label { FormattedText = text, FontSize = 13, Margin = new Thickness(0, 0, 14, 4) };
-                var tap = new TapGestureRecognizer();
-                tap.Tapped += async (_, _) => await Navigation.PushAsync(new LandlordPage(name, [name.ToUpperInvariant()]));
-                link.GestureRecognizers.Add(tap);
+                A11y.MakeActivatable(link, () => Navigation.PushAsync(new LandlordPage(name, [name.ToUpperInvariant()])),
+                    $"{role}: {name}", "Opens the landlord's page");
                 row.Add(link);
             }
             PublicRecordsContainer.Add(row);
@@ -311,7 +317,7 @@ public partial class PropertyDetailPage : ContentPage
             stack.Add(row);
         }
 
-        var neutral = RatingUi.Res("MutedLight");
+        var neutral = RatingUi.MutedText;
 
         if (f.HarassmentFinding)
             Row("⚖️", "HPD has won a tenant harassment finding against this building's owner in housing court.", RatingUi.Poor);
@@ -352,13 +358,15 @@ public partial class PropertyDetailPage : ContentPage
         var stack = new VerticalStackLayout { Spacing = 2 };
         stack.Add(new Label { Text = value, FontSize = 26, FontFamily = "OpenSansSemibold", TextColor = color });
         stack.Add(RatingUi.Muted(caption, 12));
-        return new Border
+        var tile = new Border
         {
             StrokeThickness = 0,
             StrokeShape = new RoundRectangle { CornerRadius = 12 },
             Padding = new Thickness(14, 10),
             Content = stack
         }.Themed(VisualElement.BackgroundColorProperty, "InputLight", "InputDark");
+        SemanticProperties.SetDescription(tile, $"{value} {caption}"); // "71 Open: immediately hazardous"
+        return tile;
     }
 
     /// <summary>A building opened from a public-records lookup isn't saved until someone reviews it.</summary>
@@ -412,12 +420,11 @@ public partial class PropertyDetailPage : ContentPage
     private void RenderSummary()
     {
         var summary = _property.GetSummary();
-        var color = RatingUi.ColorFor(summary.OverallAverage);
 
         ScoreLabel.Text = summary.ReviewCount == 0 ? "—" : RatingUi.Format(summary.OverallAverage);
-        ScoreLabel.TextColor = color;
+        ScoreLabel.TextColor = RatingUi.ColorFor(summary.OverallAverage);
         VerdictLabel.Text = RatingUi.Verdict(summary.OverallAverage);
-        VerdictLabel.TextColor = color;
+        VerdictLabel.TextColor = RatingUi.ColorFor(summary.OverallAverage);
         ReviewCountLabel.Text = summary.ReviewCount == 0 ? "No reviews yet" : $"out of 5 • {RatingUi.Plural(summary.ReviewCount, "review")}";
 
         BreakdownContainer.Children.Clear();
@@ -511,10 +518,10 @@ public partial class PropertyDetailPage : ContentPage
         var who = new VerticalStackLayout { Spacing = 4, VerticalOptions = LayoutOptions.Center };
         var pills = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap };
         pills.Add(isCurrent
-            ? RatingUi.Pill("Current tenant", RatingUi.Res("Primary"), "PrimaryTint", "PrimaryTintDark")
+            ? RatingUi.Pill("Current tenant", RatingUi.Brand, "PrimaryTint", "PrimaryTintDark")
             : isFormer
-                ? RatingUi.Pill("Former tenant", RatingUi.Res("Primary"), "PrimaryTint", "PrimaryTintDark")
-                : RatingUi.Pill("Tenant", RatingUi.Res("MutedLight"), "InputLight", "InputDark"));
+                ? RatingUi.Pill("Former tenant", RatingUi.Brand, "PrimaryTint", "PrimaryTintDark")
+                : RatingUi.Pill("Tenant", RatingUi.MutedText, "InputLight", "InputDark"));
         if (r.WouldRentAgain is { } again)
             pills.Add(again
                 ? RatingUi.Pill("👍 Would rent again", RatingUi.Good, "GoodTintLight", "GoodTintDark")
@@ -720,10 +727,9 @@ public partial class PropertyDetailPage : ContentPage
             row.Add(new Label { Text = "›", FontSize = 26, VerticalOptions = LayoutOptions.Center }
                 .Themed(Label.TextColorProperty, "MutedLight", "MutedDark"), 2);
 
-            var card = RatingUi.Card(row, new Thickness(14, 12));
-            var tap = new TapGestureRecognizer();
-            tap.Tapped += async (_, _) => await Navigation.PushAsync(new PropertyDetailPage(other));
-            card.GestureRecognizers.Add(tap);
+            var card = PropertyCards.MakeClickable(RatingUi.Card(row, new Thickness(14, 12)),
+                () => Navigation.PushAsync(new PropertyDetailPage(other)),
+                $"{other.PropertyAddress}. {RatingUi.Spoken(summary.OverallAverage, summary.ReviewCount)}.", "Opens building details");
             OtherPropertiesContainer.Add(card);
         }
     }
