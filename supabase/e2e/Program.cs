@@ -121,6 +121,19 @@ Use(bob);
 await CloudSync.SyncAsync();
 Check(PropertyStore.Properties.SelectMany(p => p.Reviews).Count() == 0, "and readers no longer see them");
 
+// A debug build with no keychain still signs in once and shares.
+var unsigned = new Phone { NoKeychain = true };
+Use(unsigned);
+UserLists.AcceptedRules = ReviewRules.Version;
+var other = PropertyStore.AddProperty("Another LLC", "22 Other Road, Queens, NY");
+var first = new TenantReview(3, 3, 3, 3, "Fine.", "", "Former tenant", DateTime.Now, Id: Guid.NewGuid().ToString());
+PropertyStore.AddReview(other, first);
+var users = Sql("select count(*) from auth.users");
+Check(await CloudSync.UploadAsync(other, first) is null && OnlyReview().Synced, "a build without a keychain can still share");
+Check(OnlyReview().IsWaiting, "a new review says it is waiting straight after posting");
+await CloudSync.SyncAsync();
+Check(int.Parse(Sql("select count(*) from auth.users")) == int.Parse(users) + 1, "and keeps the same sign-in");
+
 Console.WriteLine("PASS: end-to-end sync checks");
 return 0;
 
