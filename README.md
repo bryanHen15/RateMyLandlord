@@ -63,6 +63,12 @@ select post_reply('<review id>', 'their words', 'how you checked who sent it');
 insert into blocked_terms values ('<word to refuse>');
 ```
 
+### Backups
+
+The free Supabase plan keeps none. `supabase/backup/backup.sh` saves every row to a private file on your computer and
+`supabase/backup/restore.sh` puts it into an empty project; each explains how at the top. A restore has been practised
+between local databases (`supabase/tests/backup_restore.sh`), not yet on a real Supabase project.
+
 ## Project layout
 
 ```
@@ -102,6 +108,7 @@ Two more checks need Postgres (and Docker for the second). GitHub Actions runs a
 
 ```bash
 supabase/tests/run.sh   # who can read and change what in the database
+supabase/tests/backup_restore.sh  # backup and restore drill (not run by Actions)
 supabase/e2e/run.sh     # the app's sync code against a real server, with only the sign-in faked
 ```
 
