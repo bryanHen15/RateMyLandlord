@@ -66,6 +66,13 @@
             <!-- Results -->
             <VerticalStackLayout Padding="24,24,24,32" Spacing="16" MaximumWidthRequest="948">
 
+                <VerticalStackLayout x:Name="SyncNotice" Spacing="8" IsVisible="False">
+                    <Label Text="Couldn't update shared reviews. You're seeing what's saved on this device."
+                           Style="{StaticResource Muted}" />
+                    <Button Text="Try again" Style="{StaticResource SecondaryButton}" HorizontalOptions="Start"
+                            Clicked="OnRetrySyncClicked" />
+                </VerticalStackLayout>
+
                 <!-- Recently viewed: quick way back to buildings you looked at (only when not searching) -->
                 <VerticalStackLayout x:Name="RecentSection" Spacing="8" IsVisible="False">
                     <Label Text="Jump back in" Style="{StaticResource FieldLabel}" CharacterSpacing="1"

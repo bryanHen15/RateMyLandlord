@@ -25,9 +25,11 @@ public partial class MainPage : ContentPage
     {
         PropertyStore.Changed -= OnStoreChanged;
         UserLists.Changed -= OnListsChanged;
+        CloudSync.SyncStateChanged -= ShowSyncState;
         if (!on) return;
         PropertyStore.Changed += OnStoreChanged;
         UserLists.Changed += OnListsChanged;
+        CloudSync.SyncStateChanged += ShowSyncState;
     }
 
     /// <summary>"Jump back in" chips for the last few buildings opened, saved ones marked with ♥.</summary>
@@ -57,7 +59,25 @@ public partial class MainPage : ContentPage
     {
         base.OnAppearing();
         RenderProperties();
+        ShowSyncState();
         _ = CloudSync.SyncIfStaleAsync();
+    }
+
+    /// <summary>Say so when shared reviews couldn't be fetched, rather than showing old ones as if current.</summary>
+    private void ShowSyncState()
+    {
+        if (SyncNotice.IsVisible == CloudSync.LastSyncFailed) return;
+        SyncNotice.IsVisible = CloudSync.LastSyncFailed;
+        if (CloudSync.LastSyncFailed)
+            SemanticScreenReader.Announce("Couldn't update shared reviews");
+    }
+
+    private async void OnRetrySyncClicked(object? sender, EventArgs e)
+    {
+        if (sender is not Button button) return;
+        button.IsEnabled = false;
+        await CloudSync.SyncAsync();
+        button.IsEnabled = true;
     }
 
     private void BuildSortChips()

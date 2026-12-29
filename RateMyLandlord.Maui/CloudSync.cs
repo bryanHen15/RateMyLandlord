@@ -129,6 +129,19 @@ public static class CloudSync
 
     public static bool IsEnabled => CloudConfig.IsEnabled;
 
+    /// <summary>The last attempt to fetch everyone's reviews didn't work, so what's shown may be old.</summary>
+    public static bool LastSyncFailed { get; private set; }
+
+    /// <summary>Raised when that changes.</summary>
+    public static event Action? SyncStateChanged;
+
+    private static void SetSyncFailed(bool failed)
+    {
+        if (LastSyncFailed == failed) return;
+        LastSyncFailed = failed;
+        MainThread.BeginInvokeOnMainThread(() => SyncStateChanged?.Invoke());
+    }
+
     private static DateTime _lastSync = DateTime.MinValue;
 
     /// <summary>Sync unless one ran in the last couple of minutes (called whenever the search page shows).</summary>
@@ -158,9 +171,11 @@ public static class CloudSync
                 Merge(PropertyStore.Properties, properties, reviews);
                 PropertyStore.NotifyChanged();
             });
+            SetSyncFailed(false);
         }
         catch (Exception ex) // best-effort: nothing here may take the app down
         {
+            SetSyncFailed(true);
             System.Diagnostics.Debug.WriteLine($"Sync failed: {ex.Message}");
         }
         finally
