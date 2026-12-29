@@ -474,7 +474,7 @@ public partial class PropertyDetailPage : ContentPage
     /// <summary>NJ records don't name the landlord, so ask before the building is saved with its first review.</summary>
     private async Task WriteReviewAsync()
     {
-        if (IsUnknownNewJerseyLandlord)
+        if (IsUnknownNewJerseyLandlord && AddressRegion.IsNewJersey(_property.PropertyAddress))
         {
             var name = await DisplayPromptAsync("Who's the landlord?",
                 "New Jersey's public records don't include owner names. Enter the landlord or management company from your lease.",

@@ -43,8 +43,20 @@ public class SavedPage : ContentPage
         page.Add(body);
         Content = new ScrollView { Content = page };
 
-        UserLists.Changed += () => MainThread.BeginInvokeOnMainThread(Render);
-        PropertyStore.Changed += () => MainThread.BeginInvokeOnMainThread(Render);
+        // Only while on screen, so a page thrown away by a theme change stops listening.
+        Loaded += (_, _) => Listen(true);
+        Unloaded += (_, _) => Listen(false);
+    }
+
+    private void OnChanged() => MainThread.BeginInvokeOnMainThread(Render);
+
+    private void Listen(bool on)
+    {
+        UserLists.Changed -= OnChanged;
+        PropertyStore.Changed -= OnChanged;
+        if (!on) return;
+        UserLists.Changed += OnChanged;
+        PropertyStore.Changed += OnChanged;
     }
 
     protected override void OnAppearing()

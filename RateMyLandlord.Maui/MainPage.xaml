@@ -37,6 +37,7 @@
                                    Placeholder="Search by address or landlord..."
                                    SemanticProperties.Description="Search by address or landlord"
                                    ReturnType="Search"
+                                   Completed="OnSearchCompleted"
                                    TextChanged="OnSearchTextChanged" />
                             <Button x:Name="ClearButton"
                                     Grid.Column="2"
@@ -71,10 +72,11 @@
                     <FlexLayout x:Name="RecentChips" Wrap="Wrap" />
                 </VerticalStackLayout>
 
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" RowDefinitions="Auto">
-                    <Label x:Name="ResultCountLabel" Grid.Column="0" Style="{StaticResource SectionTitle}" VerticalOptions="Center" />
-                    <HorizontalStackLayout x:Name="SortChips" Grid.Column="1" Spacing="8" VerticalOptions="Center" />
-                </Grid>
+                <!-- Title above the sort buttons, which wrap: side by side they squeeze each other on a phone. -->
+                <VerticalStackLayout Spacing="8">
+                    <Label x:Name="ResultCountLabel" Style="{StaticResource SectionTitle}" />
+                    <FlexLayout x:Name="SortChips" Wrap="Wrap" />
+                </VerticalStackLayout>
 
                 <VerticalStackLayout x:Name="ResultsContainer" Spacing="12" />
 

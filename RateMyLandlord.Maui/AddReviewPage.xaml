@@ -12,6 +12,9 @@
 
             <Border Style="{StaticResource Hero}">
                 <VerticalStackLayout Spacing="8" MaximumWidthRequest="900">
+                    <!-- Only when opened from a building page: the tab has nowhere to go back to. -->
+                    <Button x:Name="BackButton" Text="‹  Back" Style="{StaticResource HeroButton}" HorizontalOptions="Start"
+                            Margin="0,0,0,10" IsVisible="False" SemanticProperties.Description="Back" Clicked="OnBackClicked" />
                     <Label Text="WRITE A REVIEW" Style="{StaticResource HeroEyebrow}" />
                     <Label Text="Share your experience" Style="{StaticResource HeroTitle}" />
                     <Label Text="Your honest review helps other renters avoid bad landlords and find great ones."
@@ -29,10 +32,15 @@
                         <!-- Step 1 -->
                         <VerticalStackLayout Spacing="8">
                             <Label Text="1  ·  WHICH PROPERTY?" Style="{StaticResource FieldLabel}" CharacterSpacing="1" />
-                            <Border Style="{StaticResource InputFrame}">
-                                <Picker x:Name="PropertyPicker" FontSize="15" Title="Select a property"
-                                        ItemDisplayBinding="{Binding DisplayTitle}" />
+                            <!-- Shown instead of the list when the building is already decided. -->
+                            <Label x:Name="FixedBuildingLabel" FontSize="17" FontFamily="OpenSansSemibold" IsVisible="False" />
+                            <Border x:Name="PickerFrame" Style="{StaticResource InputFrame}">
+                                <Picker x:Name="PropertyPicker" FontSize="15" Title="Select your building"
+                                        ItemDisplayBinding="{Binding DisplayTitle}"
+                                        SemanticProperties.Description="Which property?" />
                             </Border>
+                            <Button x:Name="NotListedButton" Text="My building isn't listed  ›" Style="{StaticResource Chip}"
+                                    HorizontalOptions="Start" Clicked="OnNotListedClicked" />
                         </VerticalStackLayout>
 
                         <!-- Step 2 -->
@@ -71,11 +79,11 @@
                         <VerticalStackLayout Spacing="8">
                             <Label Text="5  ·  TELL RENTERS MORE (OPTIONAL)" Style="{StaticResource FieldLabel}" CharacterSpacing="1" />
                             <Border Style="{StaticResource InputFrame}" Padding="12,6">
-                                <Editor x:Name="ProsEntry" FontSize="15" AutoSize="TextChanges" MinimumHeightRequest="80"
+                                <Editor x:Name="ProsEntry" FontSize="15" MaxLength="4000" AutoSize="TextChanges" MinimumHeightRequest="80"
                                         Placeholder="👍  What was good? (location, quick repairs, friendly staff...)" />
                             </Border>
                             <Border Style="{StaticResource InputFrame}" Padding="12,6">
-                                <Editor x:Name="ConsEntry" FontSize="15" AutoSize="TextChanges" MinimumHeightRequest="80"
+                                <Editor x:Name="ConsEntry" FontSize="15" MaxLength="4000" AutoSize="TextChanges" MinimumHeightRequest="80"
                                         Placeholder="⚠️  What should renters watch out for?" />
                             </Border>
                         </VerticalStackLayout>
@@ -130,7 +138,7 @@
                 </Border>
 
                 <!-- Add property -->
-                <Border Style="{StaticResource Card}">
+                <Border x:Name="AddPropertyCard" Style="{StaticResource Card}">
                     <VerticalStackLayout Spacing="14">
                         <VerticalStackLayout Spacing="2">
                             <Label Text="Don't see your address?" Style="{StaticResource SectionTitle}" />
@@ -140,12 +148,14 @@
                             <Label Grid.Column="0" Text="ADDRESS" Style="{StaticResource FieldLabel}" CharacterSpacing="1" />
                             <Label Grid.Column="1" Text="LANDLORD / MANAGEMENT" Style="{StaticResource FieldLabel}" CharacterSpacing="1" />
                             <Border Grid.Row="1" Grid.Column="0" Style="{StaticResource InputFrame}">
-                                <Entry x:Name="AddressEntry" FontSize="15" Placeholder="205 Oak Ave, Springfield, IL" />
+                                <Entry x:Name="AddressEntry" FontSize="15" MaxLength="200" Placeholder="1520 Sedgwick Ave, Bronx" />
                             </Border>
                             <Border Grid.Row="1" Grid.Column="1" Style="{StaticResource InputFrame}">
-                                <Entry x:Name="LandlordEntry" FontSize="15" Placeholder="e.g. Oakwood Property Group" />
+                                <Entry x:Name="LandlordEntry" FontSize="15" MaxLength="200" Placeholder="e.g. Oakwood Property Group" />
                             </Border>
                         </Grid>
+                        <Label Text="Name the company or building, never a person. The address needs a street number; New York City and New Jersey have public records."
+                               Style="{StaticResource Muted}" FontSize="12" />
                         <Button Text="+  Add property" Style="{StaticResource SecondaryButton}" HorizontalOptions="Start" Clicked="OnAddPropertyClicked" />
                     </VerticalStackLayout>
                 </Border>

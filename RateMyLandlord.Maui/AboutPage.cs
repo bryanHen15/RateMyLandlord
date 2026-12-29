@@ -45,7 +45,6 @@ public class AboutPage : ContentPage
         if (CloudSync.IsEnabled)
         {
             body.Add(_disputes);
-            body.Add(_moderator);
         }
         body.Add(Section("🔒  Privacy",
             CloudSync.IsEnabled
@@ -56,6 +55,8 @@ public class AboutPage : ContentPage
             ("Read the privacy policy", PrivacyUrl)));
         body.Add(DeleteSection());
         body.Add(ContactSection());
+        if (CloudSync.IsEnabled)
+            body.Add(_moderator);
         body.Add(RatingUi.Muted($"Version {AppInfo.Current.VersionString} ({AppInfo.Current.BuildString})", 12));
 
         var page = new VerticalStackLayout { Spacing = 0 };
@@ -78,7 +79,9 @@ public class AboutPage : ContentPage
         var moderator = false;
         try { moderator = await CloudSync.RefreshModeratorAsync(); }
         catch (Exception) { /* offline: leave the button out */ }
-        var id = await CloudSync.MyIdAsync();
+        string? id = null;
+        try { id = await CloudSync.MyIdAsync(); }
+        catch (Exception) { /* no secure storage: leave the ID out */ }
 
         _moderator.Clear();
         if (moderator)
@@ -89,13 +92,16 @@ public class AboutPage : ContentPage
         }
         if (id is not null)
         {
+            var stack = new VerticalStackLayout { Spacing = 8 };
+            stack.Add(RatingUi.Muted("Your anonymous ID is only needed to make this device a moderator. Don't share it otherwise: it is tied to your reviews.", 13));
             var copy = new Button { Text = "Copy my anonymous ID", Style = RatingUi.Style("Chip"), HorizontalOptions = LayoutOptions.Start };
             copy.Clicked += async (_, _) =>
             {
                 await Clipboard.Default.SetTextAsync(id);
                 copy.Text = "Copied";
             };
-            _moderator.Add(copy);
+            stack.Add(copy);
+            _moderator.Add(RatingUi.Card(stack));
         }
     }
 

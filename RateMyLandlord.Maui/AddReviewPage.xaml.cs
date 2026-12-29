@@ -18,6 +18,8 @@ public partial class AddReviewPage : ContentPage
     private string? _proofType;
     private FileResult? _proofFile;
     private readonly List<Button> _proofTypeButtons = [];
+    /// <summary>The form as it opened, so Back only asks about discarding when something was changed.</summary>
+    private string _openedWith = "";
 
     public AddReviewPage()
     {
@@ -26,6 +28,38 @@ public partial class AddReviewPage : ContentPage
         UpdateRentAgainButtons();
         BuildTagChips();
         BuildProofTypeChips();
+        _openedWith = FormState();
+    }
+
+    // ---------- leaving the form (only when it was opened from a building page) ----------
+
+    private string FormState() => string.Join('\u001f',
+        string.Join(',', AllRatings.Select(r => r.Value)), _tenancy, _wouldRentAgain,
+        string.Join(',', _tags.Order()), ProsEntry.Text?.Trim(), ConsEntry.Text?.Trim());
+
+    private async void OnBackClicked(object? sender, EventArgs e) => await LeaveAsync();
+
+    protected override bool OnBackButtonPressed()
+    {
+        if (_preselected is null)
+            return base.OnBackButtonPressed();
+        _ = LeaveAsync();
+        return true;
+    }
+
+    private async Task LeaveAsync()
+    {
+        if (FormState() != _openedWith &&
+            !await DisplayAlertAsync("Discard what you wrote?", "This review hasn't been saved.", "Discard", "Keep writing"))
+            return;
+        await Navigation.PopAsync();
+    }
+
+    private async void OnNotListedClicked(object? sender, EventArgs e)
+    {
+        if (AddPropertyCard.Parent?.Parent?.Parent is ScrollView scroll)
+            await scroll.ScrollToAsync(AddPropertyCard, ScrollToPosition.Start, true);
+        AddressEntry.Focus();
     }
 
     // ---------- Step 4: would rent again + tags ----------
@@ -150,6 +184,11 @@ public partial class AddReviewPage : ContentPage
     public AddReviewPage(LandlordProperty preselected) : this()
     {
         _preselected = preselected;
+        // The building is already chosen, so the ways of picking a different one are not needed.
+        BackButton.IsVisible = true;
+        NotListedButton.IsVisible = AddPropertyCard.IsVisible = PickerFrame.IsVisible = false;
+        FixedBuildingLabel.Text = preselected.DisplayTitle;
+        FixedBuildingLabel.IsVisible = true;
     }
 
     /// <summary>Edit an existing review: the form opens filled in and saving replaces the review.</summary>
@@ -172,7 +211,7 @@ public partial class AddReviewPage : ContentPage
         UpdateTagChips();
         FormTitleLabel.Text = "Edit your review";
         SubmitButton.Text = "Save changes";
-        PropertyPicker.IsEnabled = false;
+        _openedWith = FormState();
         if (review.Verification != VerificationStatus.None)
             VerifyExplainer.Text = review.Verification switch
             {
@@ -203,10 +242,10 @@ public partial class AddReviewPage : ContentPage
         PropertyPicker.ItemsSource = null;
         PropertyPicker.ItemsSource = PropertyStore.Properties;
 
+        // Never pick a building for someone: a review would land on whichever happened to be first.
         if (current is not null && PropertyStore.Properties.Contains(current))
             PropertyPicker.SelectedItem = current;
-        else if (PropertyStore.Properties.Count > 0)
-            PropertyPicker.SelectedIndex = 0;
+        PropertyPicker.Title = PropertyStore.Properties.Count > 0 ? "Select your building" : "No buildings yet. Add yours below.";
     }
 
     private void OnTenancyClicked(object? sender, EventArgs e)
@@ -241,6 +280,13 @@ public partial class AddReviewPage : ContentPage
             return;
         }
 
+        if (!PropertyStore.LooksLikeAddress(address))
+        {
+            await DisplayAlertAsync("Check the address",
+                "Start with the building number and street, for example \"1520 Sedgwick Ave, Bronx\".", "OK");
+            return;
+        }
+
         if (ReviewRules.Problem($"{PropertyStore.BuildingAddress(address)}\n{landlord}") is { } problem)
         {
             await DisplayAlertAsync("One thing to change", ReviewRules.Message(problem), "OK");
@@ -260,7 +306,7 @@ public partial class AddReviewPage : ContentPage
     {
         if (PropertyPicker.SelectedItem is not LandlordProperty selected)
         {
-            await DisplayAlertAsync("Select a property", "Pick a property from the dropdown first.", "OK");
+            await DisplayAlertAsync("Which building?", "Select your building at the top of the form. If it isn't listed, add it first.", "OK");
             return;
         }
 

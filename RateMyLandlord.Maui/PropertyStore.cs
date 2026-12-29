@@ -102,10 +102,17 @@ public static class PropertyStore
         var q = query?.Trim() ?? "";
         return string.IsNullOrWhiteSpace(q)
             ? Properties
-            : Properties.Where(p =>
-                AddressMatches(p.PropertyAddress, q) ||
-                p.LandlordOrManager.Contains(q, StringComparison.OrdinalIgnoreCase));
+            : Properties.Where(p => Matches(p, q));
     }
+
+    internal static bool Matches(LandlordProperty property, string query) =>
+        AddressMatches(property.PropertyAddress, query) ||
+        AddressKey(property.PropertyAddress) == AddressKey(query) || // the same building typed with its state or ZIP
+        property.LandlordOrManager.Contains(query, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A building number followed by a street, e.g. "1520 Sedgwick" or "89-14 Parsons Blvd".</summary>
+    public static bool LooksLikeAddress(string? text) =>
+        System.Text.RegularExpressions.Regex.IsMatch(text ?? "", @"^\s*\d+(-\d+)?[A-Za-z]?\s+\S{2,}");
 
     /// <summary>"Ave" finds "Avenue" and the other way round: city records spell the street type out.</summary>
     internal static bool AddressMatches(string address, string query)
@@ -116,25 +123,92 @@ public static class PropertyStore
         return wanted.Length > 0 && SpellOut(address).Contains(wanted, StringComparison.Ordinal);
     }
 
+    /// <summary>One spelling for street types, "W 42nd" style directions and numbered streets.</summary>
     // A switch, not a static table: touching a static field would run PropertyStore's device-only setup in tests.
-    private static string SpellOut(string text) =>
-        string.Join(' ', Normalize(text).Split(' ').Select(w => w switch
+    private static string SpellOut(string text)
+    {
+        var words = Normalize(text).Split(' ');
+        for (var i = 0; i < words.Length; i++)
         {
-            "av" or "ave" => "avenue",
-            "blvd" => "boulevard",
-            "ct" => "court",
-            "dr" => "drive",
-            "ln" => "lane",
-            "pkwy" => "parkway",
-            "pl" => "place",
-            "rd" => "road",
-            "st" => "street",
-            "ter" => "terrace",
-            _ => w
-        }));
+            var word = words[i];
+            // "42nd" is "42". The first word is left alone: it is the house number.
+            if (i > 0 && System.Text.RegularExpressions.Regex.IsMatch(word, @"^\d+(st|nd|rd|th)$"))
+                word = word[..^2];
+            var beforeNumber = i + 1 < words.Length && words[i + 1].Length > 0 && char.IsDigit(words[i + 1][0]);
+            words[i] = word switch
+            {
+                "av" or "ave" => "avenue",
+                "blvd" => "boulevard",
+                "ct" => "court",
+                "dr" => "drive",
+                "ln" => "lane",
+                "pkwy" => "parkway",
+                "pl" => "place",
+                "rd" => "road",
+                "st" => "street",
+                "ter" => "terrace",
+                // Only before a number, so "Avenue E" stays as it is.
+                "n" when beforeNumber => "north",
+                "s" when beforeNumber => "south",
+                "e" when beforeNumber => "east",
+                "w" when beforeNumber => "west",
+                _ => word
+            };
+        }
+        return string.Join(' ', words);
+    }
 
-    /// <summary>Key used to match the same building across spellings, locally and in the shared database.</summary>
-    public static string AddressKey(string address) => Normalize(BuildingAddress(address));
+    /// <summary>
+    /// Key used to match the same building across spellings, locally and in the shared database. Street types
+    /// are spelled out, and a country or "NY" on the end is ignored, as is a ZIP code when the town or borough
+    /// is there too (without one, the ZIP is all that tells two "10 Main St" apart). "NJ" and the town stay.
+    /// </summary>
+    public static string AddressKey(string address)
+    {
+        var building = BuildingAddress(address);
+        var key = SpellOut(building);
+        key = Trim(key, @" (usa|united states)$");
+        if (NamesTown(building))
+            key = Trim(key, @"(?<= \S+ \S+) \d{5}( \d{4})?$");
+        key = System.Text.RegularExpressions.Regex.Replace(key, " new jersey$", " nj");
+        key = Trim(key, " ny$");
+        // "Bronx, New York" names the state; "350 5th Ave, New York" means Manhattan.
+        key = Trim(key, @"(?<= (bronx|brooklyn|queens|manhattan|staten island)) new york$");
+        return System.Text.RegularExpressions.Regex.Replace(key, @"(?<= \S+ \S+) new york$", " manhattan");
+
+        static string Trim(string text, string pattern) => System.Text.RegularExpressions.Regex.Replace(text, pattern, "");
+    }
+
+    /// <summary>A town after a comma (not just the state and ZIP), or a borough written without one.</summary>
+    private static bool NamesTown(string address)
+    {
+        const System.Text.RegularExpressions.RegexOptions any = System.Text.RegularExpressions.RegexOptions.IgnoreCase;
+        var parts = address.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        return (parts.Length > 1 && !System.Text.RegularExpressions.Regex.IsMatch(parts[1],
+                   @"^(n\.?\s?y\.?|n\.?\s?j\.?|new jersey|new york(?=\s*\d)|usa)?\s*(\d{5}(-\d{4})?)?$", any))
+            || System.Text.RegularExpressions.Regex.IsMatch(address,
+                   @"\b(bronx|brooklyn|queens|manhattan|staten island)\b,?( ny| new york)?,? \d{5}", any);
+    }
+
+    /// <summary>Folds listings of the same building into one, keeping every review. Returns true if any were.</summary>
+    public static bool MergeDuplicates(List<LandlordProperty> properties)
+    {
+        var first = new Dictionary<string, LandlordProperty>();
+        var merged = false;
+        foreach (var property in properties.ToList())
+        {
+            var key = AddressKey(property.PropertyAddress);
+            if (first.TryAdd(key, property))
+                continue;
+            var kept = first[key];
+            kept.Reviews.AddRange(property.Reviews.Where(r => !kept.Reviews.Any(k => k.Id is not null && k.Id == r.Id)));
+            if (IsPlaceholderLandlord(kept.LandlordOrManager) && !IsPlaceholderLandlord(property.LandlordOrManager))
+                kept.LandlordOrManager = property.LandlordOrManager;
+            properties.Remove(property);
+            merged = true;
+        }
+        return merged;
+    }
 
     /// <summary>The building without the apartment: a unit number next to a review would point at the person who wrote it.</summary>
     public static string BuildingAddress(string address) => NycPublicRecords.CleanAddress(address);
@@ -179,7 +253,7 @@ public static class PropertyStore
                 if (loaded is { Count: > 0 })
                 {
                     // Reviews saved before ids existed get one, so they can be edited and synced.
-                    if (RemoveInventedReview(loaded) | EnsureIds(loaded))
+                    if (RemoveInventedReview(loaded) | EnsureIds(loaded) | MergeDuplicates(loaded))
                         Save(loaded);
                     return loaded;
                 }
