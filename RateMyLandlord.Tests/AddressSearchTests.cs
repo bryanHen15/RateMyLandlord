@@ -124,3 +124,11 @@ public class AddressCollisionTests
     public void A_borough_written_without_commas_still_drops_the_zip() =>
         Assert.Equal("1520 sedgwick avenue bronx", PropertyStore.AddressKey("1520 Sedgwick Ave Bronx NY 10453"));
 }
+
+public class SearchResultTests
+{
+    [Fact]
+    public void Typing_the_state_and_zip_still_lists_the_building() =>
+        Assert.True(PropertyStore.Matches(new LandlordProperty("Acme", "1520 Sedgwick Avenue, Bronx"),
+            "1520 Sedgwick Ave, Bronx, NY 10453"));
+}

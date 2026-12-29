@@ -102,10 +102,13 @@ public static class PropertyStore
         var q = query?.Trim() ?? "";
         return string.IsNullOrWhiteSpace(q)
             ? Properties
-            : Properties.Where(p =>
-                AddressMatches(p.PropertyAddress, q) ||
-                p.LandlordOrManager.Contains(q, StringComparison.OrdinalIgnoreCase));
+            : Properties.Where(p => Matches(p, q));
     }
+
+    internal static bool Matches(LandlordProperty property, string query) =>
+        AddressMatches(property.PropertyAddress, query) ||
+        AddressKey(property.PropertyAddress) == AddressKey(query) || // the same building typed with its state or ZIP
+        property.LandlordOrManager.Contains(query, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>A building number followed by a street, e.g. "1520 Sedgwick" or "89-14 Parsons Blvd".</summary>
     public static bool LooksLikeAddress(string? text) =>
