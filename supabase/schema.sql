@@ -59,6 +59,7 @@ declare
     words text[];
     w     text;
     k     text;
+    town  text;   -- the second part that says something
     i     int;
     n     int;
 begin
@@ -91,15 +92,16 @@ begin
 
     k := regexp_replace(k, ' (usa|united states)$', '');
     -- A ZIP code goes only when a town or borough is there too.
-    if (btrim(split_part(a, ',', 2)) <> ''
-            and btrim(split_part(a, ',', 2)) !~* '^(n\.?\s?y\.?|n\.?\s?j\.?|new jersey|new york(?=\s*[0-9])|usa)?\s*([0-9]{5}(-[0-9]{4})?)?$')
+    town := coalesce((array_remove(regexp_split_to_array(a, '\s*,\s*'), ''))[2], '');
+    if (town <> ''
+            and town !~* '^(n\.?\s?y\.?|n\.?\s?j\.?|new jersey|new york(?=\s*[0-9])|usa)?\s*([0-9]{5}(-[0-9]{4})?)?$')
        or a ~* '\y(bronx|brooklyn|queens|manhattan|staten island)\y,?( ny| new york)?,? [0-9]{5}' then
         if k ~ ' [^ ]+ [^ ]+ [0-9]{5}( [0-9]{4})?$' then
             k := regexp_replace(k, ' [0-9]{5}( [0-9]{4})?$', '');
         end if;
     end if;
     k := regexp_replace(k, ' new jersey$', ' nj');
-    k := regexp_replace(k, ' n ([jy])(?= [0-9]{5}|$)', ' n\1');
+    k := regexp_replace(k, ' n ([jy])(?= [0-9]{5}|$)', ' n\1', 'g');
     k := regexp_replace(k, ' ny$', '');
     -- "Bronx, New York" and "Yonkers, New York" name the state; "350 5th Ave, New York" means Manhattan.
     if k ~ ' (bronx|brooklyn|queens|manhattan|staten island) new york$' then
@@ -193,7 +195,9 @@ create or replace function public.check_property_content() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare
     plain text := regexp_replace(new.address, ' {2,}', ' ', 'g');   -- so extra spaces can't hide a unit
+    roadless text;                                                  -- "Route 9W" is a road, not an apartment
 begin
+    roadless := regexp_replace(plain, '\y(route|rte|rt|highway|hwy|us|cr)\y\.?\s*[0-9]{1,3}-?[a-z]\y', 'road', 'gi');
     -- An apartment or floor next to a review points at the person who wrote it. The app takes these off.
     if tg_op = 'INSERT' or new.address is distinct from old.address then
         -- Plain letters, digits and address punctuation only: look-alike characters would get their own key
@@ -202,8 +206,11 @@ begin
            or plain !~ '^\s*[0-9]'
            -- The same shapes the app takes off (NycPublicRecords.UnitParts; cases in tests/unit_cases.tsv).
            or plain ~* '[,\s](apartment|apt|unit|suite|ste)(?![a-z])\.?\s*(no\.?\s*)?#?\s*([a-z-]*[0-9]|[a-z]{1,3}($|[^a-z0-9_À-ÖØ-öø-ÿ-])|front|rear|basement|bsmt|penthouse|ground|upper|lower|left|right|garden|top|attic|cellar)'
-           or plain ~* '\y[0-9]{1,2}(st|nd|rd|th)\s+(floor|fl)\y'
-           or plain ~* '[,\s](floor|fl|room|rm)\y\.?\s*(no\.?\s*)?[0-9]{1,4}[a-z]?\y'
+           or plain ~ ',[^,A-Za-z0-9À-ÖØ-öø-ÿ]*(,|$)' or plain ~ '[/-]\s*$'   -- parts that say nothing
+           or plain ~* '[,\s/-]([0-9]{1,2}(st|nd|rd|th)|top|ground|first|second|third|fourth|fifth|sixth|upper|lower|garden)\s+(floor|flr|fl)\y'
+           or plain ~* '[,\s/-](ph\s?[0-9]{1,2}[a-z]?|flat\s?[0-9]{1,3}[a-z]?|upstairs|downstairs)\y'
+           or plain ~* '[,\s](floor|flr|fl|room|rm)\y\.?\s*(no\.?\s*)?[0-9]{1,4}[a-z]?\y'
+           or roadless ~* '^\s*\S+\s+(.*[\s,/-])?[0-9]{1,3}-?[a-z](?=\s*(,|$)|\s+(bronx|brooklyn|queens|manhattan|staten island)\y|\s+[0-9]{5}\y)'
            or plain ~* ',\s*([0-9]{1,4}([ -]?[a-z]|[a-z]{2})?|[a-z][ -]?[0-9]{1,3}|no\.?\s*[0-9]{1,4}[a-z]?|(rear|front|basement|penthouse|ph)(\s+(apartment|apt|unit|suite|floor))?)(?=\s*(,|$)|\s+(bronx|brooklyn|queens|manhattan|staten island)\y)'
            or plain ~* '\y(st|street|ave|av|avenue|road|rd|blvd|boulevard|place|pl|drive|dr|lane|ln|court|ct|terrace|ter|parkway|pkwy)\y\.?\s+([0-9]{1,3}(-?[a-z]|\s[a-df-mo-rt-vx-z])|(rear|front|basement|penthouse|ph)(\s+(apartment|apt|unit|suite|floor))?)(?=\s*(,|$)|\s+(bronx|brooklyn|queens|manhattan|staten island)\y)' then
             raise exception 'Give the building''s street address, without an apartment or floor.' using errcode = 'check_violation';

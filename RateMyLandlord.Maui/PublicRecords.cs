@@ -349,7 +349,9 @@ public static class NycPublicRecords
 
         foreach (var unit in UnitParts)
             address = Regex.Replace(address, unit, "", RegexOptions.IgnoreCase);
-        return address.Trim();
+        // A part between commas with no letter or number means nothing, and neither does a dash left at the end.
+        address = Regex.Replace(address, @",[^,\p{L}\p{N}]*(?=,|$)", "");
+        return Regex.Replace(address, @"[\s,/-]+$", "").Trim();
     }
 
     // The database refuses an address that still has one of these (check_property_content in supabase/schema.sql).
@@ -362,12 +364,15 @@ public static class NycPublicRecords
     [
         // "Apt 4B", "Apt 4 B", "Unit No. 2", "#12"
         @"[,\s]+(?:(?:apartment|apt|unit|suite|ste)(?![a-z])\.?\s*(?:no\.?\s*)?#?\s*(?=[a-z-]*\d|[a-z]{1,3}(?![\w-])|front|rear|basement|bsmt|penthouse|ground|upper|lower|left|right|garden|top|attic|cellar)|#\s*)[\w-]+(?:[ -][a-z](?=\s*(?:,|$)))?",
-        // "3rd floor"
-        @"[,\s]+\d{1,2}(?:st|nd|rd|th)\s+(?:floor|fl)\b\.?",
+        // "3rd floor", "Top Floor", "PH2", "Flat 3", "Upstairs"
+        @"[,\s/-]+(?:\d{1,2}(?:st|nd|rd|th)|top|ground|first|second|third|fourth|fifth|sixth|upper|lower|garden)\s+(?:floor|flr|fl)\b\.?",
+        @"[,\s/-]+(?:ph\s?\d{1,2}[a-z]?|flat\s?\d{1,3}[a-z]?|upstairs|downstairs)\b",
         // "Floor 2", "Fl. 2", "Room 4"
-        @"[,\s]+(?:floor|fl|room|rm)\b\.?\s*(?:no\.?\s*)?\d{1,4}[a-z]?\b",
+        @"[,\s]+(?:floor|flr|fl|room|rm)\b\.?\s*(?:no\.?\s*)?\d{1,4}[a-z]?\b",
         // ", 4B", ", 4 B", ", No. 4", ", Basement Apartment" as a part of its own
         @"\s*,\s*(?:\d{1,4}(?:[\s-]?[a-z]|[a-z]{2})?|[a-z][\s-]?\d{1,3}|no\.?\s*\d{1,4}[a-z]?|(?:" + UnitWords + @")(?:\s+(?:apartment|apt|unit|suite|floor))?)" + PartEnds,
+        // "Broadway 4B", "Main St - 4B", "Main St/4B". The house number itself and "Route 9W" stay.
+        @"(?<=^\s*\S+\s.*)(?<!\b(?:route|rte|rt|highway|hwy|us|cr)\.?)(?:\s*[/,-]\s*|\s+)\d{1,3}-?[a-z](?=\s*(?:,|$)|\s+(?:bronx|brooklyn|queens|manhattan|staten island)\b|\s+\d{5}\b)",
         // "Sedgwick Ave 4B", "Water St Rear". "County Road 5 E" keeps its direction.
         @"(?<=\b(?:" + StreetTypes + @")\b\.?)\s+(?:\d{1,3}(?:-?[a-z]|\s[a-df-mo-rt-vx-z])|(?:" + UnitWords + @")(?:\s+(?:apartment|apt|unit|suite|floor))?)" + PartEnds
     ];
