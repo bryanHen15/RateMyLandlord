@@ -79,11 +79,11 @@
                         <VerticalStackLayout Spacing="8">
                             <Label Text="5  ·  TELL RENTERS MORE (OPTIONAL)" Style="{StaticResource FieldLabel}" CharacterSpacing="1" />
                             <Border Style="{StaticResource InputFrame}" Padding="12,6">
-                                <Editor x:Name="ProsEntry" FontSize="15" MaxLength="4000" AutoSize="TextChanges" MinimumHeightRequest="80"
+                                <Editor x:Name="ProsEntry" SemanticProperties.Description="What was good? Optional" FontSize="15" MaxLength="4000" AutoSize="TextChanges" MinimumHeightRequest="80"
                                         Placeholder="👍  What was good? (location, quick repairs, friendly staff...)" />
                             </Border>
                             <Border Style="{StaticResource InputFrame}" Padding="12,6">
-                                <Editor x:Name="ConsEntry" FontSize="15" MaxLength="4000" AutoSize="TextChanges" MinimumHeightRequest="80"
+                                <Editor x:Name="ConsEntry" SemanticProperties.Description="What should renters watch out for? Optional" FontSize="15" MaxLength="4000" AutoSize="TextChanges" MinimumHeightRequest="80"
                                         Placeholder="⚠️  What should renters watch out for?" />
                             </Border>
                         </VerticalStackLayout>
@@ -148,10 +148,10 @@
                             <Label Grid.Column="0" Text="ADDRESS" Style="{StaticResource FieldLabel}" CharacterSpacing="1" />
                             <Label Grid.Column="1" Text="LANDLORD / MANAGEMENT" Style="{StaticResource FieldLabel}" CharacterSpacing="1" />
                             <Border Grid.Row="1" Grid.Column="0" Style="{StaticResource InputFrame}">
-                                <Entry x:Name="AddressEntry" FontSize="15" MaxLength="200" Placeholder="1520 Sedgwick Ave, Bronx" />
+                                <Entry x:Name="AddressEntry" SemanticProperties.Description="Address of the building to add" FontSize="15" MaxLength="200" Placeholder="1520 Sedgwick Ave, Bronx" />
                             </Border>
                             <Border Grid.Row="1" Grid.Column="1" Style="{StaticResource InputFrame}">
-                                <Entry x:Name="LandlordEntry" FontSize="15" MaxLength="200" Placeholder="e.g. Oakwood Property Group" />
+                                <Entry x:Name="LandlordEntry" SemanticProperties.Description="Landlord or management company" FontSize="15" MaxLength="200" Placeholder="e.g. Oakwood Property Group" />
                             </Border>
                         </Grid>
                         <Label Text="Name the company or building, never a person. The address needs a street number; New York City and New Jersey have public records."

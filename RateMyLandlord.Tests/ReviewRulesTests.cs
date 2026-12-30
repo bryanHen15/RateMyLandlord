@@ -19,6 +19,14 @@ public class ReviewRulesTests
     public void Filter_matches_the_shared_cases(string expected, string body) =>
         Assert.Equal(expected, ReviewRules.Problem(body) ?? "ok");
 
+    [Theory]
+    [InlineData("998-1000 Broadway, Bayonne, NJ", "Acme LLC", null)]
+    [InlineData("935-1109 JF Kennedy Blvd, Bayonne, NJ", "Acme LLC", null)]
+    [InlineData("555-0142 Main St", "Acme LLC", "phone number")]
+    [InlineData("998-1000 Broadway", "Call 555-0142", "phone number")]
+    public void A_range_of_house_numbers_is_not_a_phone_number(string address, string landlord, string? expected) =>
+        Assert.Equal(expected, ReviewRules.BuildingProblem(address, landlord));
+
     [Fact]
     public void Empty_text_is_fine()
     {

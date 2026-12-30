@@ -48,13 +48,16 @@ public record CloudReview(
         Maintenance, Communication, Habitability, LeaseFairness, Pros, Cons, TenancyStatus,
         CreatedMonth,
         Enum.TryParse<VerificationStatus>(Verification, out var v) ? v : VerificationStatus.None,
-        ProofType, Tags, WouldRentAgain, Id,
+        ProofType, Tags?.Where(t => t is not null).ToArray(), WouldRentAgain, Id,
         IsMine: IsMine == true,
         Synced: true,
         IsWaiting: IsWaiting == true,
         IsHidden: IsHidden == true,
         Reply: Reply);
 }
+
+/// <summary>The server said no and said why, in words the person can read.</summary>
+public sealed class ServerRefusal(string message) : Exception(message);
 
 /// <summary>A dispute this person filed, or (from notices) a decision about one of their own reviews.</summary>
 public record Dispute(
@@ -105,7 +108,8 @@ public record RemovedReview(
     [property: JsonPropertyName("property_key")] string Building,
     [property: JsonPropertyName("pros")] string Pros,
     [property: JsonPropertyName("cons")] string Cons,
-    [property: JsonPropertyName("reason")] string Reason);
+    [property: JsonPropertyName("reason")] string Reason,
+    [property: JsonPropertyName("deleted")] bool DeletedByWriter = false);
 
 /// <summary>
 /// Shares reviews between users through Supabase (PostgREST + anonymous auth). Every install signs in
@@ -126,6 +130,19 @@ public static class CloudSync
 
     public static bool IsEnabled => CloudConfig.IsEnabled;
 
+    /// <summary>The last attempt to fetch everyone's reviews didn't work, so what's shown may be old.</summary>
+    public static bool LastSyncFailed { get; private set; }
+
+    /// <summary>Raised when that changes.</summary>
+    public static event Action? SyncStateChanged;
+
+    private static void SetSyncFailed(bool failed)
+    {
+        if (LastSyncFailed == failed) return;
+        LastSyncFailed = failed;
+        MainThread.BeginInvokeOnMainThread(() => SyncStateChanged?.Invoke());
+    }
+
     private static DateTime _lastSync = DateTime.MinValue;
 
     /// <summary>Sync unless one ran in the last couple of minutes (called whenever the search page shows).</summary>
@@ -144,19 +161,22 @@ public static class CloudSync
             await UploadPendingAsync(session);
             IsModerator = await RpcAsync<bool>("is_moderator", new { });
 
-            var properties = await GetAllAsync<CloudProperty>(session, "public_properties", "select=address_key,address,landlord&order=address_key.asc");
-            var reviews = await GetAllAsync<CloudReview>(session, "public_reviews",
+            var properties = Readable<CloudProperty>(await GetAllAsync<JsonElement>(session, "public_properties",
+                "select=address_key,address,landlord&order=address_key.asc"));
+            var reviews = Readable<CloudReview>(await GetAllAsync<JsonElement>(session, "public_reviews",
                 "select=id,property_key,maintenance,communication,habitability,lease_fairness,pros,cons," +
-                "tenancy_status,tags,would_rent_again,verification,proof_type,created_month,is_mine,is_waiting,is_hidden,reply&order=id.asc");
+                "tenancy_status,tags,would_rent_again,verification,proof_type,created_month,is_mine,is_waiting,is_hidden,reply&order=id.asc"));
 
             MainThread.BeginInvokeOnMainThread(() =>
             {
                 Merge(PropertyStore.Properties, properties, reviews);
                 PropertyStore.NotifyChanged();
             });
+            SetSyncFailed(false);
         }
         catch (Exception ex) // best-effort: nothing here may take the app down
         {
+            SetSyncFailed(true);
             System.Diagnostics.Debug.WriteLine($"Sync failed: {ex.Message}");
         }
         finally
@@ -248,7 +268,34 @@ public static class CloudSync
         var session = await EnsureSessionAsync();
         using var request = Request(HttpMethod.Post, "review_reports", session);
         request.Content = JsonContent.Create(new { review_id = review.Id, reason });
-        (await Http.SendAsync(request)).EnsureSuccessStatusCode();
+        await EnsureTakenAsync(await Http.SendAsync(request));
+    }
+
+    /// <summary>A rule broken (a daily limit, say) comes back as 400 with the reason; anything else is a failure.</summary>
+    private static async Task EnsureTakenAsync(HttpResponseMessage response)
+    {
+        if (response.StatusCode == System.Net.HttpStatusCode.BadRequest)
+            throw new ServerRefusal(await RefusalAsync(response));
+        response.EnsureSuccessStatusCode();
+    }
+
+    /// <summary>Rows the app can read. One bad row must not stop everyone else's from arriving.</summary>
+    internal static List<T> Readable<T>(IEnumerable<JsonElement> rows)
+    {
+        var readable = new List<T>();
+        foreach (var row in rows)
+        {
+            try
+            {
+                if (row.Deserialize<T>() is { } item)
+                    readable.Add(item);
+            }
+            catch (JsonException ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Skipped a row that couldn't be read: {ex.Message}");
+            }
+        }
+        return readable;
     }
 
     public static async Task DisputeAsync(TenantReview review, string role, string reason)
@@ -258,7 +305,7 @@ public static class CloudSync
         var session = await EnsureSessionAsync();
         using var request = Request(HttpMethod.Post, "disputes", session);
         request.Content = JsonContent.Create(new { review_id = review.Id, role, reason });
-        (await Http.SendAsync(request)).EnsureSuccessStatusCode();
+        await EnsureTakenAsync(await Http.SendAsync(request));
     }
 
     public static async Task<List<Dispute>> MyDisputesAsync()
@@ -316,6 +363,14 @@ public static class CloudSync
 
     public static Task PostReplyAsync(string reviewId, string body, string howChecked) =>
         CallAsync("post_reply", new { p_review = reviewId, p_body = body, p_reason = howChecked });
+
+    /// <summary>Stops the account that wrote this review from posting. The moderator never learns who it is.</summary>
+    public static Task BlockWriterAsync(string reviewId, string reason) =>
+        CallAsync("set_author_block", new { p_review = reviewId, p_block = true, p_reason = reason });
+
+    /// <summary>Corrects the company name the first review gave a building.</summary>
+    public static Task SetLandlordAsync(string reviewId, string landlord, string reason) =>
+        CallAsync("set_landlord", new { p_review = reviewId, p_landlord = landlord, p_reason = reason });
 
     private static async Task<HttpResponseMessage> SendRpcAsync(string function, object arguments)
     {
@@ -390,41 +445,56 @@ public static class CloudSync
         foreach (var p in local)
             byKey.TryAdd(PropertyStore.AddressKey(p.PropertyAddress), p);
 
+        // The server's key for a building is its own; match on the address so the two never need to agree.
+        var serverKeys = new Dictionary<string, LandlordProperty>();
         foreach (var rp in remoteProperties)
         {
-            if (!byKey.ContainsKey(rp.AddressKey))
+            var key = PropertyStore.AddressKey(rp.Address);
+            if (!byKey.TryGetValue(key, out var listing))
             {
-                var added = new LandlordProperty(rp.Landlord, rp.Address);
-                local.Add(added);
-                byKey[rp.AddressKey] = added;
+                listing = new LandlordProperty(rp.Landlord, rp.Address);
+                local.Add(listing);
+                byKey[key] = listing;
             }
+            else if (!PropertyStore.IsPlaceholderLandlord(rp.Landlord))
+                listing.LandlordOrManager = rp.Landlord; // the shared name, which a moderator may have corrected
+            serverKeys[rp.AddressKey] = listing;
         }
 
-        var remoteByProperty = remoteReviews.GroupBy(r => r.PropertyKey).ToDictionary(g => g.Key, g => g.ToList());
-        var remoteIds = remoteByProperty.Values.SelectMany(l => l).Select(r => r.Id).ToHashSet();
+        var incoming = remoteReviews.ToList();
+        var remoteIds = incoming.Select(r => r.Id).ToHashSet();
 
-        foreach (var (key, property) in byKey)
-        {
-            // Drop synced copies that no longer exist on the server; keep anything not uploaded yet.
+        // Drop synced copies that no longer exist on the server; keep anything not uploaded yet.
+        foreach (var property in local)
             property.Reviews.RemoveAll(r => r.Synced && r.Id is not null && !remoteIds.Contains(r.Id));
 
-            if (!remoteByProperty.TryGetValue(key, out var incoming))
+        // Where each review already sits, looked up once: searching every building for every review froze the app.
+        var holders = new Dictionary<string, LandlordProperty>();
+        foreach (var p in local)
+            foreach (var r in p.Reviews)
+                if (r.Id is not null)
+                    holders.TryAdd(r.Id, p);
+
+        foreach (var cr in incoming)
+        {
+            var property = holders.GetValueOrDefault(cr.Id)
+                           ?? serverKeys.GetValueOrDefault(cr.PropertyKey)
+                           ?? byKey.GetValueOrDefault(cr.PropertyKey);
+            if (property is null)
                 continue;
-            foreach (var cr in incoming)
-            {
-                var index = property.Reviews.FindIndex(r => r.Id == cr.Id);
-                var review = cr.ToReview();
-                if (index < 0)
-                    property.Reviews.Add(review);
-                else if (property.Reviews[index].Synced)
-                    property.Reviews[index] = review;
-                else // an edit that hasn't uploaded: keep the words, take what only the server knows
-                    property.Reviews[index] = property.Reviews[index] with
-                    {
-                        Verification = review.Verification, IsWaiting = review.IsWaiting,
-                        IsHidden = review.IsHidden, Reply = review.Reply
-                    };
-            }
+            var index = property.Reviews.FindIndex(r => r.Id == cr.Id);
+            var review = cr.ToReview();
+            holders.TryAdd(cr.Id, property);
+            if (index < 0)
+                property.Reviews.Add(review);
+            else if (property.Reviews[index].Synced)
+                property.Reviews[index] = review;
+            else // an edit that hasn't uploaded: keep the words, take what only the server knows
+                property.Reviews[index] = property.Reviews[index] with
+                {
+                    Verification = review.Verification, IsWaiting = review.IsWaiting,
+                    IsHidden = review.IsHidden, Reply = review.Reply
+                };
         }
     }
 

@@ -165,9 +165,10 @@ public static class NycPublicRecords
         // Only the violation queries depend on scope; the rest is cached per lot/building so
         // switching scope doesn't re-run the slow 311 query.
         var violations = GetViolationsAsync(violationFilter);
-        var buildingsOnLot = CachedAsync(LotCountCache, building.Bbl, () => CountBuildingsOnLotAsync(building.Bbl));
+        // These two are extras: if one fails, show the report without it and ask again next time.
+        var buildingsOnLot = OrElse(CachedAsync(LotCountCache, building.Bbl, () => CountBuildingsOnLotAsync(building.Bbl)), 1);
         var complaints = CachedAsync(ComplaintsCache, building.Bbl, () => Get311Async(building.Bbl));
-        var registration = CachedAsync(RegistrationCache, building.Bin, () => GetRegistrationAsync(building.Bin));
+        var registration = OrElse(CachedAsync(RegistrationCache, building.Bin, () => GetRegistrationAsync(building.Bin)), null);
         var redFlags = CachedAsync(RedFlagsCache, building.Bbl, () => GetRedFlagsAsync(building.Bbl));
         await Task.WhenAll(violations, buildingsOnLot, complaints, registration, redFlags);
 
@@ -175,20 +176,26 @@ public static class NycPublicRecords
             complaints.Result.Top, complaints.Result.Total, registration.Result, redFlags.Result);
     }
 
-    /// <summary>Distinct buildings on the lot that appear in HPD's records (1 for most addresses).</summary>
-    private static async Task<int> CountBuildingsOnLotAsync(string bbl)
+    /// <summary>The value, or the fallback when the request fails or times out.</summary>
+    internal static async Task<T> OrElse<T>(Task<T> task, T fallback)
     {
         try
         {
-            var rows = await SoqlAsync("wvxf-dwi5",
-                ("$select", "count(distinct bin) AS b"),
-                ("$where", $"bbl='{bbl}'"));
-            return Math.Max(1, rows.Sum(r => Int(r, "b")));
+            return await task;
         }
-        catch (HttpRequestException)
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException)
         {
-            return 1; // only used to decide whether to offer the toggle
+            return fallback;
         }
+    }
+
+    /// <summary>Distinct buildings on the lot that appear in HPD's records (1 for most addresses).</summary>
+    private static async Task<int> CountBuildingsOnLotAsync(string bbl)
+    {
+        var rows = await SoqlAsync("wvxf-dwi5",
+            ("$select", "count(distinct bin) AS b"),
+            ("$where", $"bbl='{bbl}'"));
+        return Math.Max(1, rows.Sum(r => Int(r, "b")));
     }
 
     // ---------- 1. Geocoding ----------
@@ -200,37 +207,214 @@ public static class NycPublicRecords
         if (houseNumber is null)
             return null; // need a street number to identify a single building
 
-        using var doc = await GetJsonAsync($"{GeoSearchUrl}?size=1&text={Uri.EscapeDataString(cleaned)}");
-        if (!doc.RootElement.TryGetProperty("features", out var features) || features.GetArrayLength() == 0)
+        using var doc = await GetJsonAsync($"{GeoSearchUrl}?size=10&text={Uri.EscapeDataString(cleaned)}");
+        return PickBuilding(cleaned, doc.RootElement);
+    }
+
+    /// <summary>
+    /// GeoSearch answers with the nearest thing it has, even for a street or town that isn't in New York City. Only a
+    /// result with the same house number, street and (if typed) borough or neighborhood is the building meant, so a
+    /// violation record is never shown on somebody else's building. When two different places fit, neither is picked.
+    /// </summary>
+    internal static BuildingMatch? PickBuilding(string typed, JsonElement answer)
+    {
+        var houseNumber = LeadingHouseNumber(typed);
+        if (houseNumber is null || !answer.TryGetProperty("features", out var features))
             return null;
 
-        var props = features[0].GetProperty("properties");
-        if (!props.TryGetProperty("addendum", out var addendum) || !addendum.TryGetProperty("pad", out var pad))
+        var found = new List<(BuildingMatch Match, string Street, bool Exact)>();
+        foreach (var feature in features.EnumerateArray())
+        {
+            var props = feature.GetProperty("properties");
+            if (!props.TryGetProperty("addendum", out var addendum) || !addendum.TryGetProperty("pad", out var pad))
+                continue;
+
+            string Text(JsonElement from, string name) =>
+                from.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
+            var bbl = Text(pad, "bbl");
+            var bin = Text(pad, "bin");
+            var borough = Text(props, "borough");
+            var street = Text(props, "street");
+            if (!IsDigits(bbl, 10) || !IsDigits(bin, 7) || NormalizeNumber(Text(props, "housenumber")) != NormalizeNumber(houseNumber))
+                continue;
+            if (CompareAddress(typed[(typed.IndexOf(houseNumber, StringComparison.Ordinal) + houseNumber.Length)..],
+                    street, borough, Text(props, "neighbourhood"), Text(props, "postalcode")) is not { } exact)
+                continue;
+
+            var name = Text(props, "name") is { Length: > 0 } n ? n : typed;
+            var label = Text(props, "label") is { Length: > 0 } l ? l : name;
+            var pretty = $"{ToTitle(name)}, {borough}".TrimEnd(',', ' ');
+            found.Add((new BuildingMatch(label.Replace(", USA", ""), pretty, borough, bbl, bin), street, exact));
+        }
+
+        if (found.Any(f => f.Exact))
+            found.RemoveAll(f => !f.Exact);
+        // The city lists one street under several spellings ("ST MARKS PLACE", "SAINT MARK'S PLACE").
+        return found.Select(f => (f.Match.Borough, string.Join(' ', StreetWords(f.Street)))).Distinct().Count() == 1 ? found[0].Match : null;
+    }
+
+    private static readonly string[] Boroughs = ["staten island", "manhattan", "brooklyn", "queens", "bronx"];
+
+    /// <summary>
+    /// Whether what was typed after the house number names this street and place. Null if it doesn't; otherwise
+    /// true when the street was typed in full.
+    /// </summary>
+    private static bool? CompareAddress(string afterNumber, string street, string borough, string neighbourhood, string zip)
+    {
+        var parts = afterNumber.TrimStart(' ', ',').Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0)
             return null;
+        var typed = StreetWords(parts[0]);
+        var place = PropertyStore.Normalize(string.Join(' ', parts.Skip(1)));
 
-        var bbl = pad.GetProperty("bbl").GetString() ?? "";
-        var bin = pad.GetProperty("bin").GetString() ?? "";
-        var matchedNumber = props.TryGetProperty("housenumber", out var hn) ? hn.GetString() : null;
+        // Without commas the town is on the end of the street: take it off.
+        var names = Boroughs.Append(PropertyStore.Normalize(neighbourhood)).Where(x => x.Length > 0).ToList();
+        for (var peeled = true; peeled && typed.Count > 1;)
+        {
+            peeled = false;
+            var joined = string.Join(' ', typed);
+            foreach (var end in names.Concat(["usa", "ny", "new york"]).Append(typed[^1].Length == 5 && typed[^1].All(char.IsDigit) ? typed[^1] : "usa"))
+            {
+                if (!joined.EndsWith(" " + end, StringComparison.Ordinal))
+                    continue;
+                typed.RemoveRange(typed.Count - end.Split(' ').Length, end.Split(' ').Length);
+                place = $"{end} {place}".Trim();
+                peeled = true;
+                break;
+            }
+        }
 
-        // GeoSearch falls back to "nearest thing on that street" for unknown addresses. Only accept
-        // a result for the same house number, so we never show another building's records.
-        if (!IsDigits(bbl, 10) || !IsDigits(bin, 7) || NormalizeNumber(matchedNumber) != NormalizeNumber(houseNumber))
+        var actual = StreetWords(street);
+        bool StartsWith(List<string> longer, List<string> shorter) =>
+            shorter.Count > 0 && shorter.Count <= longer.Count && shorter.Select((w, i) => SameWord(w, longer[i])).All(x => x);
+        var exact = typed.Count == actual.Count && StartsWith(typed, actual);
+        // "Sedgwick" for "Sedgwick Avenue": only the street type may be left off. "Central Park" is not
+        // "Central Park West", and "Broadway" is a whole name, not the start of "Broadway Terrace".
+        var typeLeftOff = actual.Count == typed.Count + 1 && StreetTypeWords.Contains(actual[^1]) && StartsWith(actual, typed)
+                          && typed is not ["broadway"] and not ["bowery"];
+        // "42nd Street" for "West 42 Street", only where there is no plain "42 Street" to mix it up with.
+        var direction = actual.Count > 1 && actual[0] is "north" or "south" or "east" or "west" && actual[1].All(char.IsDigit)
+                        && borough is "Manhattan" or "Bronx";
+        // The same for "Fordham Road" and "East Fordham Road" in the Bronx.
+        direction |= borough == "Bronx" && actual.Count > 2 && actual[0] is "east" or "west" && StreetTypeWords.Contains(actual[^1])
+                     && actual[1] is not ("broadway" or "end");
+        if (!exact && !typeLeftOff && !(direction && typed.SequenceEqual(actual.Skip(1))))
             return null;
+        return InPlace(place, borough, neighbourhood, zip) ? exact : null;
+    }
 
-        var name = props.GetProperty("name").GetString() ?? cleaned;
-        var borough = props.TryGetProperty("borough", out var b) ? b.GetString() ?? "" : "";
-        var label = props.TryGetProperty("label", out var l) ? l.GetString() ?? name : name;
-        var prettyAddress = $"{ToTitle(name)}, {borough}".TrimEnd(',', ' ');
-        return new BuildingMatch(label.Replace(", USA", ""), prettyAddress, borough, bbl, bin);
+    private static readonly string[] StreetTypeWords =
+        ["avenue", "street", "road", "boulevard", "place", "drive", "lane", "court", "terrace", "parkway"];
+
+    private static List<string> StreetWords(string street) =>
+        // The leading 0 stands in for the house number, so "42nd" at the start of the street is read as "42".
+        PropertyStore.SpellOut("0 " + street.Replace("'", "").Replace("’", "")).Split(' ', StringSplitOptions.RemoveEmptyEntries).Skip(1).Select(w => w switch
+        {
+            "saint" => "street", // "St" was spelled out as "street" on both sides
+            "first" => "1", "second" => "2", "third" => "3", "fourth" => "4", "fifth" => "5", "sixth" => "6",
+            "seventh" => "7", "eighth" => "8", "ninth" => "9", "tenth" => "10", "eleventh" => "11", "twelfth" => "12",
+            _ => w
+        }).ToList();
+
+    /// <summary>Equal, or an "e" added or dropped in a long name ("Sedgewick"). Any other letter is another street.</summary>
+    private static bool SameWord(string a, string b)
+    {
+        if (a == b) return true;
+        if (Math.Abs(a.Length - b.Length) != 1 || Math.Min(a.Length, b.Length) < 6) return false;
+        var (shorter, longer) = a.Length < b.Length ? (a, b) : (b, a);
+        var i = 0;
+        while (i < shorter.Length && shorter[i] == longer[i]) i++;
+        return longer[i] == 'e' && shorter[i..] == longer[(i + 1)..];
+    }
+
+    private static bool InPlace(string place, string borough, string neighbourhood, string zip)
+    {
+        var zipTyped = Regex.Match(place, @"\b\d{5}\b").Value;
+        var rest = Regex.Replace(place, @"\b(\d{5}( \d{4})?|usa|united states|ny)\b", " ");
+        rest = string.Join(' ', rest.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        var named = Boroughs.FirstOrDefault(b => Regex.IsMatch(rest, $@"\b{b}\b"));
+        if (named is not null)
+            return named == PropertyStore.Normalize(borough);
+        if (rest is "new york" or "new york city" or "nyc")
+            return rest != "new york" || PropertyStore.Normalize(borough) == "manhattan";
+        if (rest.Length > 0)
+            return Regex.Replace(rest, " new york$", "") == PropertyStore.Normalize(neighbourhood) || (zipTyped.Length > 0 && zipTyped == zip);
+        return zipTyped.Length == 0 || zipTyped == zip;
     }
 
     /// <summary>Drop apartment/unit parts; GeoSearch works per building.</summary>
     // The unit word must stand alone ("Steinway" is not "ste") and be followed by something like a unit:
     // a number, a few letters, or "rear"/"basement" and the like.
-    internal static string CleanAddress(string address) =>
-        Regex.Replace(address,
-            @"[,\s]+(?:(?:apartment|apt|unit|suite|ste)(?![a-z])\.?\s*#?\s*(?=[a-z-]*\d|[a-z]{1,3}(?![\w-])|front|rear|basement|bsmt|penthouse|ground|upper|lower|left|right|garden|top|attic|cellar)|#\s*)[\w-]+",
-            "", RegexOptions.IgnoreCase).Trim();
+    internal static string CleanAddress(string address)
+    {
+        // Pasted text brings look-alike spaces, dashes and apostrophes; the database only takes the plain ones.
+        address = address.Normalize(System.Text.NormalizationForm.FormC);
+        address = Regex.Replace(address, "[\\u200B-\\u200F\\u2060\\uFEFF]", "");
+        address = Regex.Replace(address, "[\\u2010-\\u2015\\u2212]", "-");
+        address = Regex.Replace(address, "[\\u2018\\u2019\\u02BC]", "'");
+        address = Regex.Replace(address, @" ?[()] ?", ", ");   // "(4B)" is read like ", 4B,"
+        address = Regex.Replace(address, "\\s+", " ");
+        // "Route #46" is Route 46, not apartment 46.
+        address = Regex.Replace(address, @"\b(route|rte|rt|highway|hwy|u\.?s\.?|cr|county road|county rd)\.?\s*#+\s*(?=\d)", "$1 ",
+            RegexOptions.IgnoreCase);
+        // Again until nothing changes: taking off a dash or a "Rear" can uncover another unit before it.
+        string before;
+        do
+        {
+            before = address;
+            // A full stop must not hide "4B." or "Rear." from the patterns below.
+            address = Regex.Replace(address, @"(?<=\d-?[a-z]|rear|front|basement|bsmt|penthouse|floor|fl|upstairs|downstairs)\.+" + PartEnds, "",
+                RegexOptions.IgnoreCase);
+            foreach (var unit in UnitParts)
+                address = Regex.Replace(address, unit, "", RegexOptions.IgnoreCase);
+            // A part between commas with no letter or number means nothing, and neither does a dash left at the end.
+            address = Regex.Replace(address, @",[^,\p{L}\p{N}]*(?=,|$)", "");
+            address = Regex.Replace(address, @"[\s,/-]+$", "").Trim();
+            address = Regex.Replace(address, " {2,}", " ");
+        }
+        while (address != before);
+        return address;
+    }
+
+    // The database refuses an address that still has one of these (check_property_content in supabase/schema.sql).
+    // Both are tested against supabase/tests/unit_cases.tsv.
+    private const string StreetTypes = "st|street|ave|av|avenue|road|rd|blvd|boulevard|place|pl|drive|dr|lane|ln|court|ct|terrace|ter|parkway|pkwy";
+    private const string UnitWords = "rear|front|basement|bsmt|penthouse|ph";
+    // "Route 4 B" and "County Road No. 5" are roads, not apartments.
+    private const string NotRoadNumber = @"(?<!\b(?:route|rte|rt|highway|hwy|u\.?s|cr|county road|county rd)\.?)";
+    private const string Places = "bronx|brooklyn|queens|manhattan|staten island|new york|new jersey|nj|ny";
+    private const string PartEnds = @"(?=\s*(?:,|$)|\s+(?:" + Places + @")\b)";
+
+    private static readonly string[] UnitParts =
+    [
+        // "Apt 4B", "Apt 4 B", "Unit No. 2", "#12"
+        @"(?:[,\s/.-]+(?:apartment|apt|unit|unt|suite|ste)(?![a-z])\.?\s*(?:no\.?\s*)?#?\s*(?=[a-z-]*\d|[a-z]{1,3}(?![\w-])|front|rear|basement|bsmt|penthouse|ground|upper|lower|left|right|garden|top|attic|cellar)|[,\s]+#+\s*)[\w-]+(?:[ -][a-z](?=\s*(?:,|$)))?",
+        // "3rd floor", "Top Floor", "PH2", "Flat 3", "Upstairs"
+        @"[,\s/-]+(?:\d{1,2}(?:st|nd|rd|th)|top|ground|first|second|third|fourth|fifth|sixth|upper|lower|garden)\s+(?:floor|flr|fl)\b\.?",
+        @"[,\s/-]+(?:ph\s?\d{1,2}[a-z]?|flat\s?\d{1,3}[a-z]?|upstairs|downstairs)\b",
+        // "Floor 2", "Fl. 2", "Room 4"
+        @"[,\s]+(?:floor|flr|fl|room|rm)\b\.?\s*(?:no\.?\s*)?\d{1,4}[a-z]?\b",
+        // ", 4B", ", 4 B", ", No. 4", ", Basement Apartment" as a part of its own
+        @"\s*,\s*(?:\d{1,4}(?:[\s-]?[a-z]|[a-z]{2})?|[a-z][\s-]?\d{1,3}|no\.?\s*\d{1,4}[a-z]?|(?:" + UnitWords + @")(?:\s+(?:apartment|apt|unit|suite|floor))?)" + PartEnds,
+        // "Broadway 4B", "Main St - 4B", "Main St/4B". The house number itself and "Route 9W" stay.
+        @"(?<=^\s*\S+\s.*)(?<!\b(?:route|rte|rt|highway|hwy|u\.?s|cr)\.?)(?:\s*[/,.-]\s*|\s+)\d{1,3}-?[a-z](?=\s*(?:,|$)|\s+(?:" + Places + @")\b|\s+\d{5}\b)",
+        // "Sedgwick Ave 4B", "Water St Rear". "County Road 5 E" keeps its direction.
+        @"(?<=\b(?:" + StreetTypes + @")\b\.?)\s+(?:\d{1,3}(?:-?[a-z]|\s[a-df-mo-rt-vx-z])|(?:" + UnitWords + @")(?:\s+(?:apartment|apt|unit|suite|floor))?)" + PartEnds,
+        // "Main St - Rear", "Broadway/Basement"
+        @"\s*[/-]\s*(?:" + UnitWords + @")(?:\s+(?:apartment|apt|unit|suite|floor))?" + PartEnds,
+        // "3FL", "3 Fl"
+        @"[,\s/-]+\d{1,2}\s?fl\b\.?" + PartEnds,
+        // "Broadway Rear", "Park Ave South PH". "Ocean Front" is a street, so "front" isn't here.
+        @"(?<=^\s*\S+\s+.*\S)\s+(?:rear|basement|bsmt|penthouse|ph)(?:\s+(?:apartment|apt|unit|suite|floor))?" + PartEnds,
+        // "Broadway 4 B"
+        @"(?<=^\s*\S+\s+.*[a-z'.])" + NotRoadNumber + @"\s+\d{1,3}\s[a-df-mo-rt-vx-z]" + PartEnds,
+        // "Main St No. 4"
+        @"(?<=\b(?:" + StreetTypes + @")\b\.?)(?<!\bcounty (?:road|rd)\.?)\s+no\.?\s*\d{1,4}[a-z]?" + PartEnds
+    ];
+
+    /// <summary>Plain letters, digits and address punctuation. Look-alike characters would make one building two.</summary>
+    internal static bool HasOnlyAddressCharacters(string address) =>
+        Regex.IsMatch(address, @"^[A-Za-z0-9 .,'/&:\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u00FF-]*$");
 
     private static string? LeadingHouseNumber(string address)
     {
@@ -309,24 +493,17 @@ public static class NycPublicRecords
 
     private static async Task<BuildingRegistration?> GetRegistrationAsync(string bin)
     {
-        try
-        {
-            var regs = await SoqlAsync("tesw-yqqr",
-                ("$where", $"bin='{bin}'"),
-                ("$order", "lastregistrationdate DESC"),
-                ("$limit", "1"));
-            var regId = regs.Select(r => Str(r, "registrationid")).FirstOrDefault();
-            if (regId is null || !regId.All(char.IsDigit))
-                return null;
+        var regs = await SoqlAsync("tesw-yqqr",
+            ("$where", $"bin='{bin}'"),
+            ("$order", "lastregistrationdate DESC"),
+            ("$limit", "1"));
+        var regId = regs.Select(r => Str(r, "registrationid")).FirstOrDefault();
+        if (regId is null || !regId.All(char.IsDigit))
+            return null;
 
-            var contacts = await SoqlAsync("feu5-w2e2", ("$where", $"registrationid={regId}"));
+        var contacts = await SoqlAsync("feu5-w2e2", ("$where", $"registrationid={regId}"));
 
-            return SummarizeContacts(contacts);
-        }
-        catch (HttpRequestException)
-        {
-            return null; // registration is a nice-to-have; don't fail the whole report
-        }
+        return SummarizeContacts(contacts);
     }
 
     /// <summary>

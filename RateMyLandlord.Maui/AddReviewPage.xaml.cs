@@ -73,8 +73,8 @@ public partial class AddReviewPage : ContentPage
 
     private void UpdateRentAgainButtons()
     {
-        RentAgainYesButton.Style = RatingUi.Style(_wouldRentAgain == true ? "ChipSelected" : "Chip");
-        RentAgainNoButton.Style = RatingUi.Style(_wouldRentAgain == false ? "ChipSelected" : "Chip");
+        RentAgainYesButton.SetChip(_wouldRentAgain == true);
+        RentAgainNoButton.SetChip(_wouldRentAgain == false);
     }
 
     private void BuildTagChips()
@@ -101,7 +101,7 @@ public partial class AddReviewPage : ContentPage
     private void UpdateTagChips()
     {
         foreach (var (tag, chip) in _tagButtons)
-            chip.Style = RatingUi.Style(_tags.Contains(tag) ? "ChipSelected" : "Chip");
+            chip.SetChip(_tags.Contains(tag));
     }
 
     // ---------- Step 5: proof of residence ----------
@@ -125,7 +125,7 @@ public partial class AddReviewPage : ContentPage
     private void UpdateProofUi()
     {
         for (int i = 0; i < _proofTypeButtons.Count; i++)
-            _proofTypeButtons[i].Style = RatingUi.Style(VerificationPolicy.ProofTypes[i].Name == _proofType ? "ChipSelected" : "Chip");
+            _proofTypeButtons[i].SetChip(VerificationPolicy.ProofTypes[i].Name == _proofType);
 
         var hint = VerificationPolicy.ProofTypes.FirstOrDefault(p => p.Name == _proofType).Hint;
         ProofHintLabel.Text = hint is null ? "" : $"Tip: {hint}. Make sure your name and the address are visible.";
@@ -256,8 +256,8 @@ public partial class AddReviewPage : ContentPage
 
     private void UpdateTenancyButtons()
     {
-        CurrentTenantButton.Style = RatingUi.Style(_tenancy == CurrentTenant ? "ChipSelected" : "Chip");
-        FormerTenantButton.Style = RatingUi.Style(_tenancy == FormerTenant ? "ChipSelected" : "Chip");
+        CurrentTenantButton.SetChip(_tenancy == CurrentTenant);
+        FormerTenantButton.SetChip(_tenancy == FormerTenant);
     }
 
     private async void OnAddPropertyClicked(object? sender, EventArgs e)
@@ -280,14 +280,15 @@ public partial class AddReviewPage : ContentPage
             return;
         }
 
-        if (!PropertyStore.LooksLikeAddress(address))
+        if (!PropertyStore.LooksLikeAddress(address)
+            || !NycPublicRecords.HasOnlyAddressCharacters(PropertyStore.BuildingAddress(address)))
         {
             await DisplayAlertAsync("Check the address",
                 "Start with the building number and street, for example \"1520 Sedgwick Ave, Bronx\".", "OK");
             return;
         }
 
-        if (ReviewRules.Problem($"{PropertyStore.BuildingAddress(address)}\n{landlord}") is { } problem)
+        if (ReviewRules.BuildingProblem(PropertyStore.BuildingAddress(address), landlord) is { } problem)
         {
             await DisplayAlertAsync("One thing to change", ReviewRules.Message(problem), "OK");
             return;

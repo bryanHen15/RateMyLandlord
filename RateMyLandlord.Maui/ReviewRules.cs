@@ -31,6 +31,16 @@ public static partial class ReviewRules
         return null;
     }
 
+    /// <summary>The same check for a building's address and company name. "998-1000 Broadway" is a range of
+    /// house numbers, not a phone number. The database does this too (check_property_content).</summary>
+    public static string? BuildingProblem(string address, string landlord)
+    {
+        var span = Regex.Match(address, @"^\s*([0-9]{1,4})-([0-9]{1,4})(?=\s+[^0-9\s])");
+        if (span.Success && int.Parse(span.Groups[2].Value) - int.Parse(span.Groups[1].Value) is >= 0 and <= 200)
+            address = "1" + address[span.Length..];
+        return Problem($"{address}\n{landlord}");
+    }
+
     public static string Message(string problem) =>
         $"Please take out the {problem}. Reviews can't include personal details, links or threats.";
 

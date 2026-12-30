@@ -44,11 +44,24 @@ public static class PropertyStore
         Save();
     }
 
+    /// <summary>Takes a building with no reviews off this device, for one added by mistake.</summary>
+    public static bool RemoveEmptyProperty(LandlordProperty property)
+    {
+        if (property.Reviews.Count > 0 || !Properties.Remove(property))
+            return false;
+        Save();
+        Changed?.Invoke();
+        return true;
+    }
+
     /// <summary>Takes the person's own reviews off this device, with any building that only they had reviewed.</summary>
     public static void DeleteMyData()
     {
         RemoveMine(Properties);
         Save();
+        // Copies set aside when the file couldn't be read hold the same reviews.
+        foreach (var copy in Directory.GetFiles(Path.GetDirectoryName(DataPath)!, Path.GetFileName(DataPath) + ".corrupt-*"))
+            File.Delete(copy);
         Changed?.Invoke();
     }
 
@@ -125,7 +138,7 @@ public static class PropertyStore
 
     /// <summary>One spelling for street types, "W 42nd" style directions and numbered streets.</summary>
     // A switch, not a static table: touching a static field would run PropertyStore's device-only setup in tests.
-    private static string SpellOut(string text)
+    internal static string SpellOut(string text)
     {
         var words = Normalize(text).Split(' ');
         for (var i = 0; i < words.Length; i++)
@@ -165,16 +178,37 @@ public static class PropertyStore
     /// </summary>
     public static string AddressKey(string address)
     {
+        // Syncing and searching ask for the same few thousand addresses again and again.
+        if (KeyCache.Keys.TryGetValue(address, out var known))
+            return known;
+        if (KeyCache.Keys.Count >= 20_000)
+            KeyCache.Keys.Clear();
+        return KeyCache.Keys[address] = ComputeAddressKey(address);
+    }
+
+    // Its own class: touching a field of PropertyStore itself would also load the store from disk.
+    private static class KeyCache
+    {
+        public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Keys = new(StringComparer.Ordinal);
+    }
+
+    private static string ComputeAddressKey(string address)
+    {
         var building = BuildingAddress(address);
         var key = SpellOut(building);
         key = Trim(key, @" (usa|united states)$");
         if (NamesTown(building))
             key = Trim(key, @"(?<= \S+ \S+) \d{5}( \d{4})?$");
         key = System.Text.RegularExpressions.Regex.Replace(key, " new jersey$", " nj");
+        key = System.Text.RegularExpressions.Regex.Replace(key, @" n ([jy])(?= \d{5}|$)", " n$1");
         key = Trim(key, " ny$");
-        // "Bronx, New York" names the state; "350 5th Ave, New York" means Manhattan.
+        // "Bronx, New York" and "Yonkers, New York" name the state; "350 5th Ave, New York" means Manhattan.
         key = Trim(key, @"(?<= (bronx|brooklyn|queens|manhattan|staten island)) new york$");
-        return System.Text.RegularExpressions.Regex.Replace(key, @"(?<= \S+ \S+) new york$", " manhattan");
+        if (!System.Text.RegularExpressions.Regex.IsMatch(key, @"(?<=\S+ \S+) new york$"))
+            return key;
+        var parts = building.Split(',', StringSplitOptions.TrimEntries);
+        var city = parts.Length == 1 || parts[1].StartsWith("new york", StringComparison.OrdinalIgnoreCase);
+        return Trim(key, " new york$") + (city ? " manhattan" : "");
 
         static string Trim(string text, string pattern) => System.Text.RegularExpressions.Regex.Replace(text, pattern, "");
     }

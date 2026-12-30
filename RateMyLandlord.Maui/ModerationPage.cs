@@ -50,12 +50,16 @@ public class ModerationPage : ContentPage
         {
             var stack = new VerticalStackLayout { Spacing = 8 };
             stack.Add(RatingUi.Muted(review.Building, 12));
-            stack.Add(new Label { Text = $"{review.Pros}\n{review.Cons}".Trim(), FontSize = 15 });
+            stack.Add(new Label
+            {
+                Text = review.DeletedByWriter ? "Its writer has since deleted it." : $"{review.Pros}\n{review.Cons}".Trim(),
+                FontSize = 15
+            });
             stack.Add(RatingUi.Muted($"Removed because: {review.Reason}", 13));
             var restore = Decision("↩  Restore", "Why does it go back up? Kept in the log.",
                 note => CloudSync.ModerateAsync(review.ReviewId, "restore", note));
-            restore.HorizontalOptions = LayoutOptions.Start;
-            stack.Add(restore);
+            restore.IsVisible = !review.DeletedByWriter;
+            stack.Add(Row(restore, StopWriter(review.ReviewId)));
             _items.Add(RatingUi.Card(stack));
         }
     }
@@ -79,19 +83,37 @@ public class ModerationPage : ContentPage
         Add("APPEAL FROM THE PERSON WHO DISPUTED", item.FilerAppeal);
         Add("APPEAL FROM THE WRITER", item.AuthorAppeal);
 
-        var row = new HorizontalStackLayout { Spacing = 8 };
         var audience = item.DisputeId is null ? "Kept in the log." : "The writer and whoever disputed it can read this.";
-        row.Add(Decision("✓  Keep", $"Why does it stay up? {audience}", note => item.DisputeId is { } id
+        var keep = Decision("✓  Keep", $"Why does it stay up? {audience}", note => item.DisputeId is { } id
             ? CloudSync.DecideDisputeAsync(id, remove: false, note)
-            : CloudSync.ModerateAsync(item.ReviewId, "restore", note)));
-        row.Add(Decision("✕  Remove", $"Which rule does it break? {audience}", note => item.DisputeId is { } id
+            : CloudSync.ModerateAsync(item.ReviewId, "restore", note));
+        var remove = Decision("✕  Remove", $"Which rule does it break? {audience}", note => item.DisputeId is { } id
             ? CloudSync.DecideDisputeAsync(id, remove: true, note)
-            : CloudSync.ModerateAsync(item.ReviewId, "hide", note)));
+            : CloudSync.ModerateAsync(item.ReviewId, "hide", note));
         var reply = new Button { Text = "🏢  Reply", Style = RatingUi.Style("Chip") };
         reply.Clicked += async (_, _) => await ModeratorActions.PostReplyAsync(this, item.ReviewId);
-        row.Add(reply);
-        stack.Add(row);
+        stack.Add(Row(keep, remove, reply, StopWriter(item.ReviewId)));
         return RatingUi.Card(stack);
+    }
+
+    private Button StopWriter(string reviewId)
+    {
+        var button = new Button { Text = "⛔  Stop writer", Style = RatingUi.Style("Chip") };
+        SemanticProperties.SetDescription(button, "Stop this writer posting");
+        button.Clicked += async (_, _) => await ModeratorActions.BlockWriterAsync(this, reviewId);
+        return button;
+    }
+
+    /// <summary>Buttons side by side, wrapping onto a second line on a phone.</summary>
+    private static FlexLayout Row(params Button[] buttons)
+    {
+        var row = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap };
+        foreach (var button in buttons)
+        {
+            button.Margin = new Thickness(0, 0, 8, 8);
+            row.Add(button);
+        }
+        return row;
     }
 
     private Button Decision(string label, string question, Func<string, Task> decide)
@@ -121,6 +143,41 @@ public class ModerationPage : ContentPage
 /// <summary>Actions a moderator can take from the queue or from a building page.</summary>
 public static class ModeratorActions
 {
+    public static async Task BlockWriterAsync(Page page, string reviewId)
+    {
+        var reason = await page.DisplayPromptAsync("Stop this writer posting",
+            "For abuse or spam. Their other reviews stay until removed one by one. Why? Kept in the log.", "Stop", "Cancel", maxLength: 500);
+        if (string.IsNullOrWhiteSpace(reason)) return;
+        try
+        {
+            await CloudSync.BlockWriterAsync(reviewId, reason.Trim());
+            await page.DisplayAlertAsync("Done", "That account can't post, report or dispute. To undo it, use the database dashboard.", "OK");
+        }
+        catch (Exception)
+        {
+            await page.DisplayAlertAsync("Not done", "Check your connection, and that the database has the latest setup.", "OK");
+        }
+    }
+
+    public static async Task FixLandlordAsync(Page page, string reviewId)
+    {
+        var name = await page.DisplayPromptAsync("Fix company name", "The company or building name for this address. Never a person's name.",
+            "Next", "Cancel", maxLength: 200);
+        if (string.IsNullOrWhiteSpace(name)) return;
+        var check = await page.DisplayPromptAsync("How do you know?", "Kept in the log.", "Save", "Cancel", maxLength: 500);
+        if (string.IsNullOrWhiteSpace(check)) return;
+        try
+        {
+            await CloudSync.SetLandlordAsync(reviewId, name.Trim(), check.Trim());
+            await CloudSync.SyncAsync();
+            await page.DisplayAlertAsync("Name changed", "Everyone sees the new name after their app next updates.", "OK");
+        }
+        catch (Exception)
+        {
+            await page.DisplayAlertAsync("Not changed", "Check your connection, and that the database has the latest setup.", "OK");
+        }
+    }
+
     public static async Task PostReplyAsync(Page page, string reviewId)
     {
         var body = await page.DisplayPromptAsync("Company reply", "The company's words, shown under the review.", "Next", "Cancel", maxLength: 2000);

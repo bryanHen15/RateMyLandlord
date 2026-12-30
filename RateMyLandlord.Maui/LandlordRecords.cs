@@ -59,7 +59,7 @@ public static class LandlordRecords
         if (prefix.Length < 3)
             return Task.FromResult(new List<RegisteredName>());
 
-        if (NameCache.TryGetValue(prefix, out var existing) && existing.IsFaulted)
+        if (NameCache.TryGetValue(prefix, out var existing) && (existing.IsFaulted || existing.IsCanceled)) // a timeout cancels
             NameCache.TryRemove(prefix, out _); // retry after a network error
 
         return NameCache.GetOrAdd(prefix, async p =>
@@ -84,7 +84,7 @@ public static class LandlordRecords
         var names = registeredNames.Select(n => n.ToUpperInvariant()).Distinct().OrderBy(n => n).ToList();
         var key = string.Join("|", names);
         var task = PortfolioCache.GetOrAdd(key, _ => LoadPortfolioAsync(names));
-        if (task.IsFaulted)
+        if (task.IsFaulted || task.IsCanceled)
         {
             PortfolioCache.TryRemove(key, out _);
             task = PortfolioCache.GetOrAdd(key, _ => LoadPortfolioAsync(names));

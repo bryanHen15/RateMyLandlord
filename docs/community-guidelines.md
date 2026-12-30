@@ -18,7 +18,8 @@ Reviews help other renters decide where to live, so they need to be honest and f
 - You agree to these rules once, before your first review.
 - The app refuses email addresses, phone numbers, links, apartment numbers and threats. It can't catch everything, so leaving people out is still up to you.
 - With shared reviews on, others see a new review after 2 to 48 hours. You see it straight away. The delay makes it harder to work out who wrote it.
-- You can post up to 5 new reviews a day.
+- You can post up to 5 new reviews a day, send 20 reports and file 5 disputes.
+- An account used for abuse or spam can be stopped from posting.
 - Editing a review that has a verified badge removes the badge.
 
 ## If a review is wrong

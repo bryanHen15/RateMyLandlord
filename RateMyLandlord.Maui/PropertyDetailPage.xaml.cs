@@ -83,6 +83,18 @@ public partial class PropertyDetailPage : ContentPage
         SemanticScreenReader.Announce(saved ? "Building saved" : "Removed from saved buildings");
     }
 
+    private async void OnRemoveBuildingClicked(object? sender, EventArgs e)
+    {
+        if (!await DisplayAlertAsync("Remove this building?",
+                "It has no reviews. This only takes it off your list on this device.", "Remove", "Cancel"))
+            return;
+        if (UserLists.IsSaved(_property.PropertyAddress))
+            UserLists.ToggleSaved(_property);
+        if (!PropertyStore.RemoveEmptyProperty(_property)) return;
+        UserLists.RemoveRecent(_property.PropertyAddress);
+        await Navigation.PopAsync();
+    }
+
     private async void OnViewLandlordClicked(object? sender, EventArgs e) =>
         await OpenLandlordAsync(_property.LandlordOrManager);
 
@@ -206,7 +218,7 @@ public partial class PropertyDetailPage : ContentPage
                      (RecordScope.Building, "🏢  Just this building")
                  })
         {
-            var chip = new Button { Text = text, Style = RatingUi.Style(scope == report.Scope ? "ChipSelected" : "Chip") };
+            var chip = new Button { Text = text }.SetChip(scope == report.Scope);
             chip.Clicked += async (_, _) =>
             {
                 if (_scope == scope) return;
@@ -494,6 +506,8 @@ public partial class PropertyDetailPage : ContentPage
 
     private void RenderDetails()
     {
+        // Only a building on this device's own list, with nothing anyone has written about it.
+        RemoveBuildingButton.IsVisible = _property.Reviews.Count == 0 && PropertyStore.Properties.Contains(_property);
         AddressLabel.Text = _property.PropertyAddress;
         RenderLandlordCard();
 
@@ -569,7 +583,7 @@ public partial class PropertyDetailPage : ContentPage
         if (verifiedCount == 0)
             _verifiedOnly = false;
         VerifiedOnlyButton.IsVisible = verifiedCount > 0;
-        VerifiedOnlyButton.Style = RatingUi.Style(_verifiedOnly ? "ChipSelected" : "Chip");
+        VerifiedOnlyButton.SetChip(_verifiedOnly);
 
         if (_property.Reviews.Count == 0)
         {
@@ -811,8 +825,12 @@ public partial class PropertyDetailPage : ContentPage
 
     private async Task ModerateAsync(TenantReview review)
     {
-        const string Reply = "Post company reply", Hide = "Remove review";
-        var choice = await DisplayActionSheetAsync("Moderate", "Cancel", null, Reply, Hide);
+        const string Reply = "Post company reply", Name = "Fix company name", Stop = "Stop this writer posting", Hide = "Remove review";
+        var choice = await DisplayActionSheetAsync("Moderate", "Cancel", null, Reply, Name, Stop, Hide);
+        if (choice == Stop)
+            await ModeratorActions.BlockWriterAsync(this, review.Id!);
+        if (choice == Name)
+            await ModeratorActions.FixLandlordAsync(this, review.Id!);
         if (choice == Reply)
             await ModeratorActions.PostReplyAsync(this, review.Id!);
         if (choice != Hide)
@@ -860,6 +878,10 @@ public partial class PropertyDetailPage : ContentPage
             {
                 await DisplayAlertAsync("Already disputed", "You've already disputed this review. See the About tab.", "OK");
             }
+            catch (ServerRefusal ex)
+            {
+                await DisplayAlertAsync("Couldn't send your dispute", ex.Message, "OK");
+            }
             catch (Exception)
             {
                 await DisplayAlertAsync("Couldn't send your dispute", "Check your internet connection and try again.", "OK");
@@ -883,6 +905,16 @@ public partial class PropertyDetailPage : ContentPage
                 report.Text = "🚩  Reported";
                 report.IsEnabled = false;
                 await DisplayAlertAsync("Thanks for letting us know", "A moderator will take a look.", "OK");
+            }
+            catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Conflict)
+            {
+                report.Text = "🚩  Reported";
+                report.IsEnabled = false;
+                await DisplayAlertAsync("Already reported", "You've already reported this review. A moderator will take a look.", "OK");
+            }
+            catch (ServerRefusal ex)
+            {
+                await DisplayAlertAsync("Couldn't send report", ex.Message, "OK");
             }
             catch (Exception)
             {

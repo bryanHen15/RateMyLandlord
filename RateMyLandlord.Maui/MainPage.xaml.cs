@@ -25,9 +25,11 @@ public partial class MainPage : ContentPage
     {
         PropertyStore.Changed -= OnStoreChanged;
         UserLists.Changed -= OnListsChanged;
+        CloudSync.SyncStateChanged -= ShowSyncState;
         if (!on) return;
         PropertyStore.Changed += OnStoreChanged;
         UserLists.Changed += OnListsChanged;
+        CloudSync.SyncStateChanged += ShowSyncState;
     }
 
     /// <summary>"Jump back in" chips for the last few buildings opened, saved ones marked with ♥.</summary>
@@ -57,7 +59,25 @@ public partial class MainPage : ContentPage
     {
         base.OnAppearing();
         RenderProperties();
+        ShowSyncState();
         _ = CloudSync.SyncIfStaleAsync();
+    }
+
+    /// <summary>Say so when shared reviews couldn't be fetched, rather than showing old ones as if current.</summary>
+    private void ShowSyncState()
+    {
+        if (SyncNotice.IsVisible == CloudSync.LastSyncFailed) return;
+        SyncNotice.IsVisible = CloudSync.LastSyncFailed;
+        if (CloudSync.LastSyncFailed)
+            SemanticScreenReader.Announce("Couldn't update shared reviews");
+    }
+
+    private async void OnRetrySyncClicked(object? sender, EventArgs e)
+    {
+        if (sender is not Button button) return;
+        button.IsEnabled = false;
+        await CloudSync.SyncAsync();
+        button.IsEnabled = true;
     }
 
     private void BuildSortChips()
@@ -69,6 +89,7 @@ public partial class MainPage : ContentPage
             chip.Clicked += (_, _) =>
             {
                 _sortIndex = index;
+                _shown = PageSize;
                 RenderProperties();
             };
             _sortButtons.Add(chip);
@@ -76,7 +97,11 @@ public partial class MainPage : ContentPage
         }
     }
 
-    private void OnSearchTextChanged(object? sender, TextChangedEventArgs e) => RenderProperties();
+    private void OnSearchTextChanged(object? sender, TextChangedEventArgs e)
+    {
+        _shown = PageSize;
+        RenderProperties();
+    }
 
     private void OnClearSearchClicked(object? sender, EventArgs e) => SearchEntry.Text = string.Empty;
 
@@ -104,7 +129,7 @@ public partial class MainPage : ContentPage
     private void RenderProperties()
     {
         for (int i = 0; i < _sortButtons.Count; i++)
-            _sortButtons[i].Style = RatingUi.Style(i == _sortIndex ? "ChipSelected" : "Chip");
+            _sortButtons[i].SetChip(i == _sortIndex);
 
         var query = SearchEntry.Text?.Trim() ?? "";
         ClearButton.IsVisible = query.Length > 0;
@@ -151,12 +176,39 @@ public partial class MainPage : ContentPage
             return;
         }
 
-        foreach (var prop in matches)
-            ResultsContainer.Add(PropertyCards.Build(prop, Navigation));
+        ResultsContainer.Add(BuildResultList(matches));
 
         // "15 Main St" also matches "115 Main St": a partial match must not hide the lookup for the address typed.
         if (PropertyStore.LooksLikeAddress(query) && PropertyStore.FindByAddress(query) is null)
             ResultsContainer.Add(BuildOtherAddressCard(query));
+    }
+
+    // Building a card for every listing on each keystroke would freeze the app once there are thousands.
+    private const int PageSize = 30;
+    private int _shown = PageSize;
+
+    private View BuildResultList(List<LandlordProperty> matches)
+    {
+        var list = new VerticalStackLayout { Spacing = 12 };
+        var more = new Button { Style = RatingUi.Style("SecondaryButton"), HorizontalOptions = LayoutOptions.Center };
+        var added = 0;
+        void AddCards()
+        {
+            list.Remove(more);
+            foreach (var prop in matches.Take(_shown).Skip(added))
+                list.Add(PropertyCards.Build(prop, Navigation));
+            added = Math.Min(_shown, matches.Count);
+            if (matches.Count == added) return;
+            more.Text = $"Show more  ({matches.Count - added:N0} left)";
+            list.Add(more); // below the new cards, so the page doesn't jump
+        }
+        more.Clicked += (_, _) =>
+        {
+            _shown += PageSize;
+            AddCards();
+        };
+        AddCards();
+        return list;
     }
 
     private View BuildOtherAddressCard(string query)
