@@ -354,21 +354,31 @@ public static class NycPublicRecords
         address = Regex.Replace(address, "[\\u2018\\u2019\\u02BC]", "'");
         address = Regex.Replace(address, @" ?[()] ?", ", ");   // "(4B)" is read like ", 4B,"
         address = Regex.Replace(address, "\\s+", " ");
-        // A full stop must not hide "4B." or "Rear." from the patterns below.
-        address = Regex.Replace(address, @"(?<=\d-?[a-z]|rear|front|basement|penthouse|floor|fl|upstairs|downstairs)\.+" + PartEnds, "",
-            RegexOptions.IgnoreCase);
-
-        foreach (var unit in UnitParts)
-            address = Regex.Replace(address, unit, "", RegexOptions.IgnoreCase);
-        // A part between commas with no letter or number means nothing, and neither does a dash left at the end.
-        address = Regex.Replace(address, @",[^,\p{L}\p{N}]*(?=,|$)", "");
-        return Regex.Replace(address, @"[\s,/-]+$", "").Trim();
+        // Again until nothing changes: taking off a dash or a "Rear" can uncover another unit before it.
+        string before;
+        do
+        {
+            before = address;
+            // A full stop must not hide "4B." or "Rear." from the patterns below.
+            address = Regex.Replace(address, @"(?<=\d-?[a-z]|rear|front|basement|bsmt|penthouse|floor|fl|upstairs|downstairs)\.+" + PartEnds, "",
+                RegexOptions.IgnoreCase);
+            foreach (var unit in UnitParts)
+                address = Regex.Replace(address, unit, "", RegexOptions.IgnoreCase);
+            // A part between commas with no letter or number means nothing, and neither does a dash left at the end.
+            address = Regex.Replace(address, @",[^,\p{L}\p{N}]*(?=,|$)", "");
+            address = Regex.Replace(address, @"[\s,/-]+$", "").Trim();
+            address = Regex.Replace(address, " {2,}", " ");
+        }
+        while (address != before);
+        return address;
     }
 
     // The database refuses an address that still has one of these (check_property_content in supabase/schema.sql).
     // Both are tested against supabase/tests/unit_cases.tsv.
     private const string StreetTypes = "st|street|ave|av|avenue|road|rd|blvd|boulevard|place|pl|drive|dr|lane|ln|court|ct|terrace|ter|parkway|pkwy";
-    private const string UnitWords = "rear|front|basement|penthouse|ph";
+    private const string UnitWords = "rear|front|basement|bsmt|penthouse|ph";
+    // "Route 4 B" and "County Road No. 5" are roads, not apartments.
+    private const string NotRoadNumber = @"(?<!\b(?:route|rte|rt|highway|hwy|u\.?s|cr|county road|county rd)\.?)";
     private const string Places = "bronx|brooklyn|queens|manhattan|staten island|new york|new jersey|nj|ny";
     private const string PartEnds = @"(?=\s*(?:,|$)|\s+(?:" + Places + @")\b)";
 
@@ -388,7 +398,15 @@ public static class NycPublicRecords
         // "Sedgwick Ave 4B", "Water St Rear". "County Road 5 E" keeps its direction.
         @"(?<=\b(?:" + StreetTypes + @")\b\.?)\s+(?:\d{1,3}(?:-?[a-z]|\s[a-df-mo-rt-vx-z])|(?:" + UnitWords + @")(?:\s+(?:apartment|apt|unit|suite|floor))?)" + PartEnds,
         // "Main St - Rear", "Broadway/Basement"
-        @"\s*[/-]\s*(?:" + UnitWords + @")(?:\s+(?:apartment|apt|unit|suite|floor))?" + PartEnds
+        @"\s*[/-]\s*(?:" + UnitWords + @")(?:\s+(?:apartment|apt|unit|suite|floor))?" + PartEnds,
+        // "3FL", "3 Fl"
+        @"[,\s/-]+\d{1,2}\s?fl\b\.?" + PartEnds,
+        // "Broadway Rear", "Park Ave South PH". "Ocean Front" is a street, so "front" isn't here.
+        @"(?<=^\s*\S+\s+.*\S)\s+(?:rear|basement|bsmt|penthouse|ph)(?:\s+(?:apartment|apt|unit|suite|floor))?" + PartEnds,
+        // "Broadway 4 B"
+        @"(?<=^\s*\S+\s+.*[a-z'.])" + NotRoadNumber + @"\s+\d{1,3}\s[a-df-mo-rt-vx-z]" + PartEnds,
+        // "Main St No. 4"
+        @"(?<=\b(?:" + StreetTypes + @")\b\.?)(?<!\bcounty (?:road|rd)\.?)\s+no\.?\s*\d{1,4}[a-z]?" + PartEnds
     ];
 
     /// <summary>Plain letters, digits and address punctuation. Look-alike characters would make one building two.</summary>

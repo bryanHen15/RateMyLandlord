@@ -196,10 +196,14 @@ language plpgsql security definer set search_path = public as $$
 declare
     -- so extra spaces, or a full stop after "4B" or "Rear", can't hide a unit
     plain text := regexp_replace(regexp_replace(new.address, ' {2,}', ' ', 'g'),
-        '([0-9]{1,3}-?[a-z]|rear|front|basement|penthouse|floor|fl|upstairs|downstairs)\.+(?=\s*(,|$)|\s+(bronx|brooklyn|queens|manhattan|staten island|new york|new jersey|nj|ny)\y)', '\1', 'gi');
+        '([0-9]{1,3}-?[a-z]|rear|front|basement|bsmt|penthouse|floor|fl|upstairs|downstairs)\.+(?=\s*(,|$)|\s+(bronx|brooklyn|queens|manhattan|staten island|new york|new jersey|nj|ny)\y)', '\1', 'gi');
     roadless text;                                                  -- "Route 9W" is a road, not an apartment
+    unnumbered text;                               -- likewise "Route 4 B" and "County Road No. 5"
+    ends constant text := '(?=\s*(,|$)|\s+(bronx|brooklyn|queens|manhattan|staten island|new york|new jersey|nj|ny)\y)';
 begin
     roadless := regexp_replace(plain, '\y(route|rte|rt|highway|hwy|u\.?s|cr)\y\.?\s*[0-9]{1,3}-?[a-z]\y', 'road', 'gi');
+    unnumbered := regexp_replace(plain,
+        '\y(route|rte|rt|highway|hwy|u\.?s|cr|county road|county rd)\y\.?\s*(no\.?\s*)?[0-9]{1,4}(\s[a-z]\y)?', 'route', 'gi');
     -- An apartment or floor next to a review points at the person who wrote it. The app takes these off.
     if tg_op = 'INSERT' or new.address is distinct from old.address then
         -- Plain letters, digits and address punctuation only: look-alike characters would get their own key
@@ -213,9 +217,13 @@ begin
            or plain ~* '[,\s/-](ph\s?[0-9]{1,2}[a-z]?|flat\s?[0-9]{1,3}[a-z]?|upstairs|downstairs)\y'
            or plain ~* '[,\s](floor|flr|fl|room|rm)\y\.?\s*(no\.?\s*)?[0-9]{1,4}[a-z]?\y'
            or roadless ~* '^\s*\S+\s+(.*[\s,/.-])?[0-9]{1,3}-?[a-z](?=\s*(,|$)|\s+(bronx|brooklyn|queens|manhattan|staten island|new york|new jersey|nj|ny)\y|\s+[0-9]{5}\y)'
-           or plain ~* ',\s*([0-9]{1,4}([ -]?[a-z]|[a-z]{2})?|[a-z][ -]?[0-9]{1,3}|no\.?\s*[0-9]{1,4}[a-z]?|(rear|front|basement|penthouse|ph)(\s+(apartment|apt|unit|suite|floor))?)(?=\s*(,|$)|\s+(bronx|brooklyn|queens|manhattan|staten island|new york|new jersey|nj|ny)\y)'
-           or plain ~* '\y(st|street|ave|av|avenue|road|rd|blvd|boulevard|place|pl|drive|dr|lane|ln|court|ct|terrace|ter|parkway|pkwy)\y\.?\s+([0-9]{1,3}(-?[a-z]|\s[a-df-mo-rt-vx-z])|(rear|front|basement|penthouse|ph)(\s+(apartment|apt|unit|suite|floor))?)(?=\s*(,|$)|\s+(bronx|brooklyn|queens|manhattan|staten island|new york|new jersey|nj|ny)\y)'
-           or plain ~* '\s*[/-]\s*(rear|front|basement|penthouse|ph)(\s+(apartment|apt|unit|suite|floor))?(?=\s*(,|$)|\s+(bronx|brooklyn|queens|manhattan|staten island|new york|new jersey|nj|ny)\y)' then
+           or plain ~* ',\s*([0-9]{1,4}([ -]?[a-z]|[a-z]{2})?|[a-z][ -]?[0-9]{1,3}|no\.?\s*[0-9]{1,4}[a-z]?|(rear|front|basement|bsmt|penthouse|ph)(\s+(apartment|apt|unit|suite|floor))?)(?=\s*(,|$)|\s+(bronx|brooklyn|queens|manhattan|staten island|new york|new jersey|nj|ny)\y)'
+           or plain ~* '\y(st|street|ave|av|avenue|road|rd|blvd|boulevard|place|pl|drive|dr|lane|ln|court|ct|terrace|ter|parkway|pkwy)\y\.?\s+([0-9]{1,3}(-?[a-z]|\s[a-df-mo-rt-vx-z])|(rear|front|basement|bsmt|penthouse|ph)(\s+(apartment|apt|unit|suite|floor))?)(?=\s*(,|$)|\s+(bronx|brooklyn|queens|manhattan|staten island|new york|new jersey|nj|ny)\y)'
+           or plain ~* '\s*[/-]\s*(rear|front|basement|bsmt|penthouse|ph)(\s+(apartment|apt|unit|suite|floor))?(?=\s*(,|$)|\s+(bronx|brooklyn|queens|manhattan|staten island|new york|new jersey|nj|ny)\y)'
+           or plain ~* ('[,\s/-][0-9]{1,2}\s?fl\y\.?' || ends)
+           or plain ~* ('^\s*\S+\s+.*\S\s+(rear|basement|bsmt|penthouse|ph)(\s+(apartment|apt|unit|suite|floor))?' || ends)
+           or unnumbered ~* ('^\s*\S+\s+.*[a-z''.]\s+[0-9]{1,3}\s[a-df-mo-rt-vx-z]' || ends)
+           or unnumbered ~* ('\y(st|street|ave|av|avenue|road|rd|blvd|boulevard|place|pl|drive|dr|lane|ln|court|ct|terrace|ter|parkway|pkwy)\y\.?\s+no\.?\s*[0-9]{1,4}[a-z]?' || ends) then
             raise exception 'Give the building''s street address, without an apartment or floor.' using errcode = 'check_violation';
         end if;
     end if;
