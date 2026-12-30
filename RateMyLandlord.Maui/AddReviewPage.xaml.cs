@@ -288,7 +288,7 @@ public partial class AddReviewPage : ContentPage
             return;
         }
 
-        if (ReviewRules.Problem($"{PropertyStore.BuildingAddress(address)}\n{landlord}") is { } problem)
+        if (ReviewRules.BuildingProblem(PropertyStore.BuildingAddress(address), landlord) is { } problem)
         {
             await DisplayAlertAsync("One thing to change", ReviewRules.Message(problem), "OK");
             return;

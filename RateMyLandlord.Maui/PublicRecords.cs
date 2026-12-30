@@ -354,6 +354,9 @@ public static class NycPublicRecords
         address = Regex.Replace(address, "[\\u2018\\u2019\\u02BC]", "'");
         address = Regex.Replace(address, @" ?[()] ?", ", ");   // "(4B)" is read like ", 4B,"
         address = Regex.Replace(address, "\\s+", " ");
+        // "Route #46" is Route 46, not apartment 46.
+        address = Regex.Replace(address, @"\b(route|rte|rt|highway|hwy|u\.?s\.?|cr|county road|county rd)\.?\s*#+\s*(?=\d)", "$1 ",
+            RegexOptions.IgnoreCase);
         // Again until nothing changes: taking off a dash or a "Rear" can uncover another unit before it.
         string before;
         do
@@ -385,7 +388,7 @@ public static class NycPublicRecords
     private static readonly string[] UnitParts =
     [
         // "Apt 4B", "Apt 4 B", "Unit No. 2", "#12"
-        @"[,\s]+(?:(?:apartment|apt|unit|suite|ste)(?![a-z])\.?\s*(?:no\.?\s*)?#?\s*(?=[a-z-]*\d|[a-z]{1,3}(?![\w-])|front|rear|basement|bsmt|penthouse|ground|upper|lower|left|right|garden|top|attic|cellar)|#\s*)[\w-]+(?:[ -][a-z](?=\s*(?:,|$)))?",
+        @"(?:[,\s/.-]+(?:apartment|apt|unit|unt|suite|ste)(?![a-z])\.?\s*(?:no\.?\s*)?#?\s*(?=[a-z-]*\d|[a-z]{1,3}(?![\w-])|front|rear|basement|bsmt|penthouse|ground|upper|lower|left|right|garden|top|attic|cellar)|[,\s]+#+\s*)[\w-]+(?:[ -][a-z](?=\s*(?:,|$)))?",
         // "3rd floor", "Top Floor", "PH2", "Flat 3", "Upstairs"
         @"[,\s/-]+(?:\d{1,2}(?:st|nd|rd|th)|top|ground|first|second|third|fourth|fifth|sixth|upper|lower|garden)\s+(?:floor|flr|fl)\b\.?",
         @"[,\s/-]+(?:ph\s?\d{1,2}[a-z]?|flat\s?\d{1,3}[a-z]?|upstairs|downstairs)\b",

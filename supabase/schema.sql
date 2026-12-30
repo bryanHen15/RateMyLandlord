@@ -199,6 +199,8 @@ declare
         '([0-9]{1,3}-?[a-z]|rear|front|basement|bsmt|penthouse|floor|fl|upstairs|downstairs)\.+(?=\s*(,|$)|\s+(bronx|brooklyn|queens|manhattan|staten island|new york|new jersey|nj|ny)\y)', '\1', 'gi');
     roadless text;                                                  -- "Route 9W" is a road, not an apartment
     unnumbered text;                               -- likewise "Route 4 B" and "County Road No. 5"
+    span text[];
+    checked text;                                 -- the address as the content filter reads it
     ends constant text := '(?=\s*(,|$)|\s+(bronx|brooklyn|queens|manhattan|staten island|new york|new jersey|nj|ny)\y)';
 begin
     roadless := regexp_replace(plain, '\y(route|rte|rt|highway|hwy|u\.?s|cr)\y\.?\s*[0-9]{1,3}-?[a-z]\y', 'road', 'gi');
@@ -211,7 +213,7 @@ begin
         if plain !~ '^[A-Za-z0-9 .,''/&:À-ÖØ-öø-ÿ-]+$'
            or plain !~ '^\s*[0-9]'
            -- The same shapes the app takes off (NycPublicRecords.UnitParts; cases in tests/unit_cases.tsv).
-           or plain ~* '[,\s](apartment|apt|unit|suite|ste)(?![a-z])\.?\s*(no\.?\s*)?#?\s*([a-z-]*[0-9]|[a-z]{1,3}($|[^a-z0-9_À-ÖØ-öø-ÿ-])|front|rear|basement|bsmt|penthouse|ground|upper|lower|left|right|garden|top|attic|cellar)'
+           or plain ~* '[,\s/.-](apartment|apt|unit|unt|suite|ste)(?![a-z])\.?\s*(no\.?\s*)?#?\s*([a-z-]*[0-9]|[a-z]{1,3}($|[^a-z0-9_À-ÖØ-öø-ÿ-])|front|rear|basement|bsmt|penthouse|ground|upper|lower|left|right|garden|top|attic|cellar)'
            or plain ~ ',[^,A-Za-z0-9À-ÖØ-öø-ÿ]*(,|$)' or plain ~ '[/-]\s*$'   -- parts that say nothing
            or plain ~* '[,\s/-]([0-9]{1,2}(st|nd|rd|th)|top|ground|first|second|third|fourth|fifth|sixth|upper|lower|garden)\s+(floor|flr|fl)\y'
            or plain ~* '[,\s/-](ph\s?[0-9]{1,2}[a-z]?|flat\s?[0-9]{1,3}[a-z]?|upstairs|downstairs)\y'
@@ -227,7 +229,13 @@ begin
             raise exception 'Give the building''s street address, without an apartment or floor.' using errcode = 'check_violation';
         end if;
     end if;
-    if public.content_problem(new.address || E'\n' || new.landlord) is not null then
+    -- "998-1000 Broadway" is a range of house numbers, not a phone number.
+    span := regexp_match(new.address, '^\s*([0-9]{1,4})-([0-9]{1,4})\s+[^0-9\s]');
+    checked := new.address;
+    if span is not null and span[2]::int - span[1]::int between 0 and 200 then
+        checked := regexp_replace(new.address, '^\s*[0-9]{1,4}-[0-9]{1,4}', '1');
+    end if;
+    if public.content_problem(checked || E'\n' || new.landlord) is not null then
         raise exception 'That building name or address is not allowed.' using errcode = 'check_violation';
     end if;
     return new;

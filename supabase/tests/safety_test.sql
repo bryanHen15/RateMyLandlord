@@ -45,6 +45,16 @@ begin
     assert (select count(*) from unit_cases) >= 30, 'the cases did not load';
 end $$;
 
+-- A range of house numbers is fine; a phone number passed off as one is not.
+do $$
+begin
+    begin
+        insert into properties (address_key, address, landlord) values ('unit case', '555-0142 Main St', 'Acme');
+        assert false, 'a phone number was accepted as an address';
+    exception when check_violation then null;
+    end;
+end $$;
+
 -- The filter agrees with the app on every shared case.
 create temp table cases (expected text, body text);
 \copy cases from 'content_cases.tsv'
