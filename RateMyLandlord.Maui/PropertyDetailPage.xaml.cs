@@ -370,9 +370,11 @@ public partial class PropertyDetailPage : ContentPage
                 : "The street and town matched, but the exact building isn't in the state's address list, so there are no building facts to show."));
         }
 
+        var town = NjPublicRecords.StateSearchTown(report.Facts) ?? "your town";
         PublicRecordsContainer.Add(RatingUi.Muted(
-            "Violations aren't shown here, so this isn't a clean record. New Jersey inspects apartment buildings, " +
-            "and you can search the results on the state's site by street and town. " +
+            "Violations aren't shown here, so this isn't a clean record. New Jersey inspects apartment buildings. " +
+            $"On the state's site, type \"{NjPublicRecords.StateSearchStreet(report.Building)}\" under Street Address " +
+            $"and pick {town} under Municipality. If nothing comes up, try just the street name. " +
             "Owner names are removed from the data this app uses.", 13));
         var inspections = new Button
         {

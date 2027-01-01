@@ -96,6 +96,25 @@ public class NjPublicRecordsTests
         Assert.Null(NjPublicRecords.Summarize([], "24", "56"));
     }
 
+    [Theory]
+    [InlineData("115 Bloomfield Street, Hoboken, NJ 07030", "115 Bloomfield")]
+    [InlineData("11-35 Bloomfield St, Hoboken, NJ 07030", "11-35 Bloomfield")]
+    [InlineData("20 Kennedy Boulevard East, Weehawken, NJ 07086", "20 Kennedy")]
+    [InlineData("12 Court Street, Newark, NJ 07102", "12 Court")]
+    [InlineData("100 Avenue C, Bayonne, NJ 07002", "100 Avenue C")]
+    [InlineData("10 Broadway, Bayonne, NJ 07002", "10 Broadway")]
+    [InlineData("1 Boulevard East, Weehawken, NJ 07086", "1 Boulevard East")]
+    public void State_search_gets_the_number_and_street_name(string address, string typed) =>
+        Assert.Equal(typed, NjPublicRecords.StateSearchStreet(new NjBuilding(address, address, true, 0, 0, null, null)));
+
+    [Theory]
+    [InlineData("HOBOKEN CITY", "Hoboken City")]
+    [InlineData("UNION CITY CITY", "Union City")]
+    [InlineData("FRANKLIN TWP", "Franklin Twp")]
+    [InlineData(null, null)]
+    public void State_search_town_is_named_as_the_state_lists_it(string? parcelTown, string? shown) =>
+        Assert.Equal(shown, NjPublicRecords.StateSearchTown(new NjPropertyFacts(null, null, null, "1", "2", parcelTown)));
+
     [Fact]
     public void Share_text_includes_facts_but_not_the_placeholder_landlord()
     {

@@ -10,7 +10,7 @@ namespace RateMyLandlord.Maui;
 public record NjBuilding(string Address, string MatchedTo, bool IsExact, double Longitude, double Latitude, string? Block, string? Lot);
 
 /// <summary>Tax-parcel facts for a building. Each one is null when the state's record leaves it blank.</summary>
-public record NjPropertyFacts(string? PropertyType, int? YearBuilt, int? Homes, string Block, string Lot)
+public record NjPropertyFacts(string? PropertyType, int? YearBuilt, int? Homes, string Block, string Lot, string? Town = null)
 {
     public bool HasDetails => PropertyType is not null || YearBuilt is not null || Homes is not null;
 }
@@ -99,8 +99,43 @@ public static class NjPublicRecords
         using var lot = await GetArcGisAsync($"{ParcelsUrl}?f=json&returnGeometry=false&outFields={fields}&where={Uri.EscapeDataString(where)}");
         var rows = Rows(lot.RootElement).Select(r => new NjParcelRow(
             Text(r, "PROP_CLASS"), NycPublicRecords.Int(r, "DWELL"), NycPublicRecords.Int(r, "YR_CONSTR"), Text(r, "PCLQCODE")));
-        return Summarize(rows, b.Block!, b.Lot!);
+        return Summarize(rows, b.Block!, b.Lot!) is { } facts ? facts with { Town = town } : null;
     }
+
+    // ---------- The state's inspection search ----------
+
+    /// <summary>
+    /// What to type in the state's "Street Address" box: "115 Bloomfield Street, …" → "115 Bloomfield". The state abbreviates
+    /// some street types and spells out others, so the type is left off. A street name alone matches too many buildings.
+    /// </summary>
+    public static string StateSearchStreet(NjBuilding building)
+    {
+        var words = building.Address.Split(',')[0].Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+        var end = words.Count;
+        if (end > 1 && Directions.Contains(words[end - 1].TrimEnd('.')))
+            end--;
+        // Keep at least the number and one word of the name ("12 Court Street" → "12 Court").
+        return end > 2 && StreetTypes.Contains(words[end - 1].TrimEnd('.'))
+            ? string.Join(' ', words.Take(end - 1))
+            : string.Join(' ', words);
+    }
+
+    /// <summary>The parcel data's town ("HOBOKEN CITY") as the state's Municipality list names it, in title case.</summary>
+    public static string? StateSearchTown(NjPropertyFacts? facts) =>
+        facts?.Town is { } town
+            ? CultureInfo.InvariantCulture.TextInfo.ToTitleCase(town.ToLowerInvariant()).Replace("City City", "City")
+            : null;
+
+    private static readonly HashSet<string> StreetTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Street", "St", "Avenue", "Ave", "Road", "Rd", "Boulevard", "Blvd", "Place", "Pl", "Drive", "Dr",
+        "Court", "Ct", "Lane", "Ln", "Terrace", "Ter", "Parkway", "Pkwy", "Circle", "Cir", "Highway", "Hwy", "Way"
+    };
+
+    private static readonly HashSet<string> Directions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "North", "South", "East", "West", "N", "S", "E", "W"
+    };
 
     // ---------- Parsing (pure, covered by tests) ----------
 
