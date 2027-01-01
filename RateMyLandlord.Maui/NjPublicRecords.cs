@@ -26,13 +26,16 @@ public record NjParcelRow(string? PropertyClass, int Dwellings, int YearBuilt, s
 /// New Jersey address and building lookup, from two free NJ Office of GIS services (no API keys):
 ///   1. NJ_Geocode                 address → location, tax block and lot
 ///   2. Parcels + MOD-IV composite  tax parcel → property type, year built, homes
-/// The state removes owner names from the parcel data (Daniel's Law), and publishes no statewide
-/// violations dataset, so neither is available here.
+/// The state removes owner names from the parcel data (Daniel's Law). Its housing inspections can be searched
+/// on the website below but aren't offered as data, so violations aren't shown in the app.
 /// </summary>
 public static class NjPublicRecords
 {
     /// <summary>Placeholder landlord for a looked-up NJ building; the renter fills in the real name when reviewing.</summary>
     public const string UnknownLandlord = "Landlord not listed";
+
+    /// <summary>The Department of Community Affairs' public search: inspections and violations of apartment buildings.</summary>
+    public const string InspectionSearchUrl = "https://serviceportal.dca.nj.gov/ultra-bhi-home/ultra-bhi-propertysearch/";
 
     private const string GeocodeUrl = "https://geo.nj.gov/arcgis/rest/services/Tasks/NJ_Geocode/GeocodeServer";
     private const string ParcelsUrl = "https://services2.arcgis.com/XVOqAjTOJ5P6ngMu/arcgis/rest/services/Parcels_Composite_NJ_WM/FeatureServer/0/query";

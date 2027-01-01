@@ -371,8 +371,22 @@ public partial class PropertyDetailPage : ContentPage
         }
 
         PublicRecordsContainer.Add(RatingUi.Muted(
-            "Owner names and housing violations aren't available here: New Jersey removes owner names from this data, " +
-            "and we don't have a statewide source for violations.", 13));
+            "Violations aren't shown here, so this isn't a clean record. New Jersey inspects apartment buildings, " +
+            "and you can search the results on the state's site by street and town. " +
+            "Owner names are removed from the data this app uses.", 13));
+        var inspections = new Button
+        {
+            Text = "Search state inspections  ↗",
+            Style = RatingUi.Style("SecondaryButton"),
+            HorizontalOptions = LayoutOptions.Start
+        };
+        SemanticProperties.SetHint(inspections, "Opens New Jersey's website in your browser");
+        inspections.Clicked += async (_, _) =>
+        {
+            try { await Browser.Default.OpenAsync(NjPublicRecords.InspectionSearchUrl, BrowserLaunchMode.SystemPreferred); }
+            catch (Exception) { await DisplayAlertAsync("Couldn't open your browser", NjPublicRecords.InspectionSearchUrl, "OK"); }
+        };
+        PublicRecordsContainer.Add(inspections);
 
         var lot = report.Facts is { } f ? $" (block {f.Block}, lot {f.Lot})" : "";
         PublicRecordsContainer.Add(RatingUi.Muted(
