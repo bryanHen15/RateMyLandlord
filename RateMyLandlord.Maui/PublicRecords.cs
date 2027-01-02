@@ -73,10 +73,11 @@ public record PublicRecordReport(
         var lot = RedFlagsMayBeAnotherBuilding ? " (on this tax lot)" : "";
         if (RedFlags?.Vacates is { NotLifted: > 0 } order)
             found.Add("An HPD vacate order with no lift date" + (order.Dated is { } dated ? $", from {dated.Year}" : "") + lot);
+        var violationLot = Scope == RecordScope.Lot ? lot : "";
         if (Violations.OpenC > 0)
-            found.Add(Count(Violations.OpenC, "immediately hazardous violation") + " open");
+            found.Add(Count(Violations.OpenC, "immediately hazardous violation") + " open" + violationLot);
         if (Violations.OpenB > 0)
-            found.Add(Count(Violations.OpenB, "hazardous violation") + " open");
+            found.Add(Count(Violations.OpenB, "hazardous violation") + " open" + violationLot);
         if (RedFlags is not { } f)
             return found;
         if (f.HarassmentFinding)
@@ -245,10 +246,10 @@ public static class NycPublicRecords
         // switching scope doesn't re-run the slow 311 query.
         var violations = OrDefault(GetViolationsAsync(violationFilter));
         // Extras: if one fails, show the report without it and ask again next time.
-        var buildingsOnLot = OrElse(CachedAsync(LotCountCache, building.Bbl, () => CountBuildingsOnLotAsync(building.Bbl)), 1,
+        var buildingsOnLot = OrElse(CachedAsync(LotCountCache, building.Bbl, () => CountBuildingsOnLotAsync(building.Bbl)).WaitAsync(ExtraWait), 1,
             () => detailsLoaded = false);
         var complaints = ComplaintsOrNoneAsync(building.Bbl);
-        var registration = OrElse(CachedAsync(RegistrationCache, building.Bin, () => GetRegistrationAsync(building.Bin)), null,
+        var registration = OrElse(CachedAsync(RegistrationCache, building.Bin, () => GetRegistrationAsync(building.Bin)).WaitAsync(ExtraWait), null,
             () => detailsLoaded = false);
         // A report with a source missing is shown, but asked for again next time.
         var redFlags = CachedAsync(RedFlagsCache, building.Bbl, () => GetRedFlagsAsync(building.Bbl), f => f is not { Incomplete: true });
@@ -275,10 +276,10 @@ public static class NycPublicRecords
     {
         try
         {
-            var (top, total) = await CachedAsync(ComplaintsCache, bbl, () => Get311Async(bbl));
+            var (top, total) = await CachedAsync(ComplaintsCache, bbl, () => Get311Async(bbl)).WaitAsync(ExtraWait);
             return (top, total, true);
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException)
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException or TimeoutException)
         {
             return ([], 0, false);
         }
@@ -291,7 +292,7 @@ public static class NycPublicRecords
         {
             return await task;
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException)
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException or TimeoutException)
         {
             failed?.Invoke();
             return fallback;
@@ -780,11 +781,21 @@ public static class NycPublicRecords
 
     internal static async Task<JsonDocument> GetJsonAsync(string url)
     {
-        using var response = await Http.GetAsync(url);
+        var first = await Http.GetAsync(url);
+        // The city's data service answers "busy" now and then; a second try a moment later usually works.
+        if (IsBusy(first.StatusCode))
+        {
+            first.Dispose();
+            await Task.Delay(700);
+            first = await Http.GetAsync(url);
+        }
+        using var response = first;
         response.EnsureSuccessStatusCode();
         await using var stream = await response.Content.ReadAsStreamAsync();
         return await JsonDocument.ParseAsync(stream);
     }
+
+    public static bool IsBusy(System.Net.HttpStatusCode status) => (int)status is 429 or 502 or 503 or 504;
 
     internal static string? Str(JsonElement e, string name) =>
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) ? v.ToString() : null;

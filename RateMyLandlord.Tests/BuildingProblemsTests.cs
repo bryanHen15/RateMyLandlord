@@ -36,8 +36,12 @@ public class BuildingProblemsTests
     [Fact]
     public void Lot_wide_records_say_so_when_the_lot_has_several_buildings()
     {
-        var problems = Report(new(0, 1, 0, 1, []), EverythingWrong(), buildings: 3).Problems(Today);
-        Assert.Equal("1 hazardous violation open", problems.Single(p => !p.EndsWith("(on this tax lot)")));
+        var lot = Report(new(0, 1, 0, 1, []), EverythingWrong(), buildings: 3);
+        Assert.All(lot.Problems(Today), p => Assert.EndsWith("(on this tax lot)", p));
+
+        // "Just this building" counts violations for the building alone.
+        var one = (lot with { Scope = RecordScope.Building }).Problems(Today);
+        Assert.Equal("1 hazardous violation open", one.Single(p => !p.EndsWith("(on this tax lot)")));
     }
 
     [Fact]
@@ -56,6 +60,28 @@ public class BuildingProblemsTests
         Assert.DoesNotContain("0 immediately", ShareText.ForBuilding(
             new LandlordProperty("Acme", "10 Main St"), report with { ViolationsLoaded = false }));
     }
+
+    [Fact]
+    public void Share_text_dates_old_findings_and_drops_old_bedbug_filings()
+    {
+        var flags = Flags() with
+        {
+            HarassmentFinding = true, HarassmentCaseOpened = new(2019, 3, 1), BedbugInfestedUnits = 2,
+            BedbugFiledOn = new(2019, 12, 1)
+        };
+        var text = ShareText.ForBuilding(new LandlordProperty("Acme", "10 Main St"), Report(new(0, 1, 0, 1, []), flags, buildings: 2));
+        Assert.Contains("hazardous HPD violations open on this tax lot", text);
+        Assert.Contains("tenant harassment finding (case opened 2019)", text);
+        Assert.DoesNotContain("bedbugs", text);
+    }
+
+    [Theory]
+    [InlineData(503, true)]
+    [InlineData(429, true)]
+    [InlineData(404, false)]
+    [InlineData(200, false)]
+    public void Only_busy_answers_are_tried_again(int status, bool again) =>
+        Assert.Equal(again, NycPublicRecords.IsBusy((System.Net.HttpStatusCode)status));
 
     [Fact]
     public void The_latest_harassment_case_is_dated() =>

@@ -5,7 +5,9 @@ public record HelpItem(string Icon, string Text, string LinkLabel, string Url);
 
 /// <summary>
 /// Official tenant information for New Jersey and New York City. General information, not legal advice.
-/// Each line was checked against the linked page in January 2027; check them again before a release.
+/// Checked in January 2027 against the linked pages; check again before a release. The flood line's exemption for
+/// small buildings comes from the law itself, P.L.2023 c.93 (https://pub.njleg.gov/Bills/2022/PL23/93_.HTM), not
+/// from the linked notice.
 /// </summary>
 public static class TenantHelp
 {
