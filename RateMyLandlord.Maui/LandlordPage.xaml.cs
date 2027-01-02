@@ -435,7 +435,7 @@ public partial class LandlordPage : ContentPage
     {
         var info = new VerticalStackLayout { Spacing = 4, VerticalOptions = LayoutOptions.Center };
         info.Add(new Label { Text = b.Address, FontSize = 15, FontFamily = "OpenSansSemibold", LineBreakMode = LineBreakMode.TailTruncation });
-        info.Add(PropertyCards.ViolationPill(b.OpenA, b.OpenB, b.OpenC));
+        info.Add(PropertyCards.ViolationPill(b.OpenA, b.OpenB, b.OpenC, b.OpenOrders));
 
         var listed = PropertyStore.FindByAddress(b.Address);
         var summary = listed?.GetSummary();
@@ -466,7 +466,7 @@ public partial class LandlordPage : ContentPage
         .Themed(VisualElement.BackgroundColorProperty, "SurfaceLight", "SurfaceDark")
         .ThemedBrush(Border.StrokeProperty, "BorderLight", "BorderDark");
         var spoken = $"{b.Address}. " +
-                     (b.OpenTotal == 0 ? "No open HPD violations"
+                     (b.OpenTotal == 0 ? b.OpenOrders > 0 ? "A city order or notice is open" : "No open HPD violations"
                          : $"{b.OpenC} immediately hazardous, {b.OpenB} hazardous and {b.OpenA} minor violations open") +
                      (summary is { ReviewCount: > 0 } ? $". {RatingUi.Spoken(summary.OverallAverage, summary.ReviewCount)}" : "");
         return PropertyCards.MakeClickable(card, () =>
@@ -478,7 +478,8 @@ public partial class LandlordPage : ContentPage
 
     private static View SeverityDot(PortfolioBuilding b)
     {
-        var color = b.OpenC > 0 ? RatingUi.Poor : b.OpenB > 0 ? RatingUi.Okay : RatingUi.Good;
+        var color = b.OpenC > 0 ? RatingUi.Poor : b.OpenB > 0 ? RatingUi.Okay
+            : b.OpenOrders > 0 ? RatingUi.MutedText : RatingUi.Good;
         return new Border
         {
             WidthRequest = 12,

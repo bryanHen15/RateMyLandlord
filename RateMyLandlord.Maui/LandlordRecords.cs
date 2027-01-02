@@ -9,7 +9,8 @@ public record RegisteredName(string Name, int Buildings)
     public string DisplayName => NycPublicRecords.ToTitle(Name);
 }
 
-public record PortfolioBuilding(string Address, string Borough, string Bin, string Bbl, int OpenA, int OpenB, int OpenC)
+public record PortfolioBuilding(string Address, string Borough, string Bin, string Bbl, int OpenA, int OpenB, int OpenC,
+    int OpenOrders = 0)
 {
     public int Hazardous => OpenB + OpenC;
     public int OpenTotal => OpenA + OpenB + OpenC;
@@ -68,16 +69,26 @@ public static class LandlordRecords
             // strip it for us: ask for the letters in order with anything between, then compare them cleaned up.
             // The letters are only A-Z, 0-9 and '&', so they are safe inside the SoQL string literal.
             var letters = p.Replace(" ", "");
-            var rows = await NycPublicRecords.SoqlAsync("feu5-w2e2",
-                ("$select", "upper(corporationname) AS name, count(distinct registrationid) AS n"),
-                ("$where", $"upper(corporationname) like '{string.Join('%', letters.ToCharArray())}%' AND type in ('Agent','CorporateOwner')"),
-                ("$group", "upper(corporationname)"),
-                ("$order", "n DESC"),
-                ("$limit", "200"));
-            return rows
+            // Short names match thousands that way, so the plain "starts with" is asked too and comes first.
+            async Task<List<RegisteredName>> Ask(string like, string limit) => (await NycPublicRecords.SoqlAsync("feu5-w2e2",
+                    ("$select", "upper(corporationname) AS name, count(distinct registrationid) AS n"),
+                    ("$where", $"upper(corporationname) like '{like}' AND type in ('Agent','CorporateOwner')"),
+                    ("$group", "upper(corporationname)"),
+                    ("$order", "n DESC"),
+                    ("$limit", limit)))
                 .Select(r => new RegisteredName(NycPublicRecords.Str(r, "name") ?? "", NycPublicRecords.Int(r, "n")))
                 .Where(r => MatchesPrefix(r.Name, letters))
+                .ToList();
+
+            var exact = Ask($"{p}%", "12");
+            var loose = Ask($"{string.Join('%', letters.ToCharArray())}%", "200");
+            await Task.WhenAll(exact, loose);
+            return exact.Result.Concat(loose.Result)
+                .DistinctBy(r => r.Name)
+                .OrderByDescending(r => r.Buildings)
                 .Take(12)
+                .Concat(exact.Result)
+                .DistinctBy(r => r.Name)
                 .ToList();
         });
     }
@@ -159,7 +170,8 @@ public static class LandlordRecords
                 g => g.Key,
                 g => (A: g.Where(r => NycPublicRecords.Str(r, "class") == "A").Sum(r => NycPublicRecords.Int(r, "n")),
                       B: g.Where(r => NycPublicRecords.Str(r, "class") == "B").Sum(r => NycPublicRecords.Int(r, "n")),
-                      C: g.Where(r => NycPublicRecords.Str(r, "class") == "C").Sum(r => NycPublicRecords.Int(r, "n"))));
+                      C: g.Where(r => NycPublicRecords.Str(r, "class") == "C").Sum(r => NycPublicRecords.Int(r, "n")),
+                      Orders: g.Where(r => NycPublicRecords.Str(r, "class") == "I").Sum(r => NycPublicRecords.Int(r, "n"))));
 
         // Under a placeholder number, only the entries on that building's own tax lot are its.
         var unnumbered = buildings.Where(x => !NycPublicRecords.HasOwnBin(x.Bin) && x.Bbl.Length == 10).ToList();
@@ -176,7 +188,8 @@ public static class LandlordRecords
                 g => g.Key,
                 g => (A: g.Where(r => NycPublicRecords.Str(r, "class") == "A").Sum(r => NycPublicRecords.Int(r, "n")),
                       B: g.Where(r => NycPublicRecords.Str(r, "class") == "B").Sum(r => NycPublicRecords.Int(r, "n")),
-                      C: g.Where(r => NycPublicRecords.Str(r, "class") == "C").Sum(r => NycPublicRecords.Int(r, "n"))));
+                      C: g.Where(r => NycPublicRecords.Str(r, "class") == "C").Sum(r => NycPublicRecords.Int(r, "n")),
+                      Orders: g.Where(r => NycPublicRecords.Str(r, "class") == "I").Sum(r => NycPublicRecords.Int(r, "n"))));
 
         // Two unnumbered addresses on one lot share that lot's count: give it to the first only, so totals don't double.
         var counted = new HashSet<string>();
@@ -185,7 +198,7 @@ public static class LandlordRecords
             {
                 var c = NycPublicRecords.HasOwnBin(x.Bin) ? counts.GetValueOrDefault(x.Bin)
                     : counted.Add(x.Bbl) ? lotCounts.GetValueOrDefault(x.Bbl) : default;
-                return new PortfolioBuilding(x.Address, x.Borough, x.Bin, x.Bbl, c.A, c.B, c.C);
+                return new PortfolioBuilding(x.Address, x.Borough, x.Bin, x.Bbl, c.A, c.B, c.C, c.Orders);
             })
             .OrderByDescending(b => b.OpenC)
             .ThenByDescending(b => b.OpenB)
