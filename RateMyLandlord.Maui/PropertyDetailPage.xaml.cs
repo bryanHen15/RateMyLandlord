@@ -159,8 +159,10 @@ public partial class PropertyDetailPage : ContentPage
         PublicRecordsContainer.Add(PublicRecordsHeader());
         var loading = new HorizontalStackLayout { Spacing = 12 };
         loading.Add(new ActivityIndicator { IsRunning = true, WidthRequest = 22, HeightRequest = 22, Color = RatingUi.Brand });
-        loading.Add(RatingUi.Muted("Checking public records… this can take a few seconds."));
+        var progress = RatingUi.Muted("Checking public records… this can take a few seconds.");
+        loading.Add(progress);
         PublicRecordsContainer.Add(loading);
+        _ = ShowViolationsFirstAsync(progress);
 
         try
         {
@@ -187,6 +189,24 @@ public partial class PropertyDetailPage : ContentPage
             var retry = new Button { Text = "Try again", Style = RatingUi.Style("SecondaryButton"), HorizontalOptions = LayoutOptions.Start };
             retry.Clicked += async (_, _) => await LoadPublicRecordsAsync();
             PublicRecordsContainer.Add(retry);
+        }
+    }
+
+    /// <summary>
+    /// The violation count usually answers well before the rest of a New York City report, so show it while waiting.
+    /// Does nothing for other addresses. If the whole report is already on screen, the label is gone with the spinner.
+    /// </summary>
+    private async Task ShowViolationsFirstAsync(Label progress)
+    {
+        try
+        {
+            if (await PublicRecordLookup.GetOpenViolationsAsync(_property.PropertyAddress) is { } open)
+                progress.Text = $"Open HPD violations on this tax lot: {open.C} immediately hazardous, {open.B} hazardous. " +
+                                "Still checking the other records…";
+        }
+        catch (Exception)
+        {
+            // The full lookup reports its own errors.
         }
     }
 
