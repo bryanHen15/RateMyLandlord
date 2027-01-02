@@ -166,10 +166,13 @@ public static class LandlordRecords
                       B: g.Where(r => NycPublicRecords.Str(r, "class") == "B").Sum(r => NycPublicRecords.Int(r, "n")),
                       C: g.Where(r => NycPublicRecords.Str(r, "class") == "C").Sum(r => NycPublicRecords.Int(r, "n"))));
 
+        // Two unnumbered addresses on one lot share that lot's count: give it to the first only, so totals don't double.
+        var counted = new HashSet<string>();
         var portfolio = buildings
             .Select(x =>
             {
-                var c = NycPublicRecords.HasOwnBin(x.Bin) ? counts.GetValueOrDefault(x.Bin) : lotCounts.GetValueOrDefault(x.Bbl);
+                var c = NycPublicRecords.HasOwnBin(x.Bin) ? counts.GetValueOrDefault(x.Bin)
+                    : counted.Add(x.Bbl) ? lotCounts.GetValueOrDefault(x.Bbl) : default;
                 return new PortfolioBuilding(x.Address, x.Borough, x.Bin, x.Bbl, c.A, c.B, c.C);
             })
             .OrderByDescending(b => b.OpenC)
