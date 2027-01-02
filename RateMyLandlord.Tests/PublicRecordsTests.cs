@@ -131,6 +131,11 @@ public class PublicRecordsTests
 
     [Theory]
     [InlineData(", § 12-01, § 12-03 RCNY REPAIR THE EXAMPLE", "Repair the example")]
+    [InlineData("§ 300 M/D LAW FILE PLANS FOR THE EXAMPLE", "File plans for the example")]
+    [InlineData("§ 329, M/D LAW AND DEPT. RULES AND REGS. PROVIDE THE EXAMPLE", "Provide the example")]
+    [InlineData("§ 9, 170, 171 M.D.LAW-FILE PLANS", "File plans")]
+    [InlineData("§27-2033.3(B) CORRECT THE EXAMPLE", "Correct the example")]
+    [InlineData("§ 213, SUBD. 5 M/D LAW DISCONTINUE USE", "Discontinue use")]
     [InlineData("§ 27-2045(B)(1)(A) HMC, § 12-01, § 12-03 RCNY REPAIR, REPLACE THE EXAMPLE", "Repair, replace the example")]
     public void Violation_text_loses_a_leading_comma_and_section_numbers(string raw, string shown) =>
         Assert.Equal(shown, NycPublicRecords.CleanViolationText(raw));
