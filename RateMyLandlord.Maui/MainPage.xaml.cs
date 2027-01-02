@@ -343,10 +343,7 @@ public partial class MainPage : ContentPage
 
             // Reuse the listing if this building is already in the app under a slightly different spelling.
             var property = PropertyStore.FindByAddress(report.Building.Address)
-                           // A registration that didn't load is unknown, not "not registered".
-                           ?? new LandlordProperty(report.Registration?.DisplayLandlord ??
-                                                   (report.DetailsLoaded ? "Landlord not registered" : NjPublicRecords.UnknownLandlord),
-                                                   report.Building.Address);
+                           ?? new LandlordProperty(NycPublicRecords.LandlordFor(report, DateTime.Today), report.Building.Address);
             await Navigation.PushAsync(new PropertyDetailPage(property, result));
         }
         catch (Exception)

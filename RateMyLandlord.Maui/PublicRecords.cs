@@ -273,7 +273,8 @@ public static class NycPublicRecords
             () => detailsLoaded = false);
         var complaints = ComplaintsOrNoneAsync(building.Bbl);
         var ownerFilter = RegistrationFilter(building.Bin, building.Bbl);
-        var registration = OrElse(CachedAsync(RegistrationCache, ownerFilter, () => GetRegistrationAsync(ownerFilter)).WaitAsync(ExtraWait), null,
+        var registration = OrElse(CachedAsync(RegistrationCache, ownerFilter, () => GetRegistrationAsync(ownerFilter, byLot: !hasBin))
+                .WaitAsync(ExtraWait), null,
             () => detailsLoaded = false);
         // A report with a source missing is shown, but asked for again next time.
         var redFlags = CachedAsync(RedFlagsCache, building.Bbl, () => GetRedFlagsAsync(building.Bbl), f => f is not { Incomplete: true });
@@ -346,6 +347,17 @@ public static class NycPublicRecords
         ? $"bin='{bin}'"
         : string.Create(CultureInfo.InvariantCulture,
             $"boroid='{bbl[..1]}' AND block='{int.Parse(bbl.AsSpan(1, 5), CultureInfo.InvariantCulture)}' AND lot='{int.Parse(bbl.AsSpan(6), CultureInfo.InvariantCulture)}'");
+
+    /// <summary>
+    /// The landlord to list a newly found building under. A registration that ran out over a year ago names
+    /// nobody now, and "not registered" is only said when the city was asked about this very building and had nothing.
+    /// </summary>
+    public static string LandlordFor(PublicRecordReport report, DateTime today)
+    {
+        if (report.Registration is { } reg)
+            return !(reg.RanOut < today.AddYears(-1)) && reg.DisplayLandlord is { } name ? name : NjPublicRecords.UnknownLandlord;
+        return report.DetailsLoaded && HasOwnBin(report.Building.Bin) ? "Landlord not registered" : NjPublicRecords.UnknownLandlord;
+    }
 
     // ---------- 1. Geocoding ----------
 
@@ -651,19 +663,22 @@ public static class NycPublicRecords
 
     // ---------- 4. Registration (owner / managing agent) ----------
 
-    private static async Task<BuildingRegistration?> GetRegistrationAsync(string filter)
+    private static async Task<BuildingRegistration?> GetRegistrationAsync(string filter, bool byLot)
     {
         var regs = await SoqlAsync("tesw-yqqr",
             ("$where", filter),
             ("$order", "lastregistrationdate DESC"),
-            ("$limit", "1"));
+            ("$limit", "20"));
+        // A lot can hold several registered buildings; then nobody can say which owner is this one's.
+        if (byLot && regs.Select(r => Str(r, "buildingid")).Distinct().Count() > 1)
+            return null;
         var regId = regs.Select(r => Str(r, "registrationid")).FirstOrDefault();
         if (regId is null || !regId.All(char.IsDigit))
             return null;
 
         var contacts = await SoqlAsync("feu5-w2e2", ("$where", $"registrationid={regId}"));
 
-        var ends = regs.Select(r => Date(r, "registrationenddate")).FirstOrDefault();
+        var ends = regs.Count > 0 ? Date(regs[0], "registrationenddate") : null;
         return SummarizeContacts(contacts) is { } summary
             ? summary with { RanOut = ends < DateTime.Today ? ends : null }
             : null;

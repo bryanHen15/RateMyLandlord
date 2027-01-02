@@ -86,6 +86,27 @@ public class PublicRecordsTests
     public void A_placeholder_building_number_is_never_looked_up(string bin, string bbl, string filter) =>
         Assert.Equal(filter, NycPublicRecords.RegistrationFilter(bin, bbl));
 
+    [Theory]
+    [InlineData(null, "Example Management")]
+    [InlineData("2026-09-01", "Example Management")]    // probably just late renewing
+    [InlineData("2024-09-01", "Landlord not listed")]
+    public void A_long_lapsed_registration_names_no_landlord(string? ranOut, string expected)
+    {
+        var registration = new BuildingRegistration(null, "Example Management",
+            RanOut: ranOut is null ? null : DateTime.Parse(ranOut, System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(expected, NycPublicRecords.LandlordFor(Found("2009171", registration), new DateTime(2027, 1, 1)));
+    }
+
+    [Theory]
+    [InlineData("2009171", "Landlord not registered")]
+    [InlineData("2000000", "Landlord not listed")]      // we couldn't ask about this building by itself
+    public void Not_registered_is_only_said_of_a_building_that_was_looked_up(string bin, string expected) =>
+        Assert.Equal(expected, NycPublicRecords.LandlordFor(Found(bin, null), new DateTime(2027, 1, 1)));
+
+    private static PublicRecordReport Found(string bin, BuildingRegistration? registration) => new(
+        new BuildingMatch("1 Example St", "1 Example St, Bronx", "Bronx", "2000010001", bin), RecordScope.Lot, 1,
+        new ViolationSummary(0, 0, 0, 0, []), [], 0, registration);
+
     private static List<JsonElement> Contacts(string json) => [.. JsonDocument.Parse(json).RootElement.EnumerateArray()];
 
     [Fact]

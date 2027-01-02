@@ -129,11 +129,12 @@ public static class LandlordRecords
                 return (Bin: bin, Bbl: bbl, Borough: Boroughs[boro], Address: boro == 0 ? street : $"{street}, {Boroughs[boro]}");
             })
             .Where(x => x.Bin.Length == 7 && x.Bin.All(char.IsDigit))
-            .DistinctBy(x => x.Bin)
+            // A placeholder building number is shared by unrelated buildings, so those are told apart by lot and address.
+            .DistinctBy(x => NycPublicRecords.HasOwnBin(x.Bin) ? x.Bin : $"{x.Bbl}|{x.Address}")
             .ToList();
 
         // 3. open violations per building
-        var violationChunks = await Task.WhenAll(buildings.Chunk(ChunkSize).Select(chunk =>
+        var violationChunks = await Task.WhenAll(buildings.Where(x => NycPublicRecords.HasOwnBin(x.Bin)).Chunk(ChunkSize).Select(chunk =>
             NycPublicRecords.SoqlAsync("wvxf-dwi5",
                 ("$select", "bin, class, count(*) AS n"),
                 ("$where", $"violationstatus='Open' AND bin in ({string.Join(",", chunk.Select(x => $"'{x.Bin}'"))})"),
@@ -148,10 +149,27 @@ public static class LandlordRecords
                       B: g.Where(r => NycPublicRecords.Str(r, "class") == "B").Sum(r => NycPublicRecords.Int(r, "n")),
                       C: g.Where(r => NycPublicRecords.Str(r, "class") == "C").Sum(r => NycPublicRecords.Int(r, "n"))));
 
+        // Under a placeholder number, only the entries on that building's own tax lot are its.
+        var unnumbered = buildings.Where(x => !NycPublicRecords.HasOwnBin(x.Bin) && x.Bbl.Length == 10).ToList();
+        var lotChunks = await Task.WhenAll(unnumbered.Chunk(ChunkSize).Select(chunk =>
+            NycPublicRecords.SoqlAsync("wvxf-dwi5",
+                ("$select", "bbl, class, count(*) AS n"),
+                ("$where", $"violationstatus='Open' AND bin in ({string.Join(",", chunk.Select(x => $"'{x.Bin}'").Distinct())}) " +
+                           $"AND bbl in ({string.Join(",", chunk.Select(x => $"'{x.Bbl}'").Distinct())})"),
+                ("$group", "bbl, class"),
+                ("$limit", "50000"))));
+        var lotCounts = lotChunks.SelectMany(c => c)
+            .GroupBy(r => NycPublicRecords.Str(r, "bbl") ?? "")
+            .ToDictionary(
+                g => g.Key,
+                g => (A: g.Where(r => NycPublicRecords.Str(r, "class") == "A").Sum(r => NycPublicRecords.Int(r, "n")),
+                      B: g.Where(r => NycPublicRecords.Str(r, "class") == "B").Sum(r => NycPublicRecords.Int(r, "n")),
+                      C: g.Where(r => NycPublicRecords.Str(r, "class") == "C").Sum(r => NycPublicRecords.Int(r, "n"))));
+
         var portfolio = buildings
             .Select(x =>
             {
-                var c = counts.GetValueOrDefault(x.Bin);
+                var c = NycPublicRecords.HasOwnBin(x.Bin) ? counts.GetValueOrDefault(x.Bin) : lotCounts.GetValueOrDefault(x.Bbl);
                 return new PortfolioBuilding(x.Address, x.Borough, x.Bin, x.Bbl, c.A, c.B, c.C);
             })
             .OrderByDescending(b => b.OpenC)
