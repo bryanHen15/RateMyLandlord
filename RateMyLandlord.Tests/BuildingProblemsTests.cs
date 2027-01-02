@@ -139,6 +139,11 @@ public class BuildingProblemsTests
         Assert.False(Flags().Incomplete);
         Assert.True((Flags() with { Rodents = null }).Incomplete);
         Assert.True((Flags() with { EvictionsLoaded = false }).Incomplete);
+        Assert.True((Flags() with { EvictionsLoaded = false }).AnyLoaded);
+        Assert.False((Flags() with
+        {
+            Rodents = null, Vacates = null, EvictionsLoaded = false, LitigationLoaded = false, BedbugsLoaded = false
+        }).AnyLoaded);
     }
 
     [Fact]

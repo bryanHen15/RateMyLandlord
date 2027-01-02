@@ -120,6 +120,8 @@ public record TenantRedFlags(
 
     /// <summary>A source didn't answer, so its part is unknown rather than empty.</summary>
     public bool Incomplete => !EvictionsLoaded || !LitigationLoaded || !BedbugsLoaded || Rodents is null || Vacates is null;
+
+    public bool AnyLoaded => EvictionsLoaded || LitigationLoaded || BedbugsLoaded || Rodents is not null || Vacates is not null;
 }
 
 /// <summary>Health Department rat inspections of the lot in the last 3 years.</summary>
@@ -255,8 +257,8 @@ public static class NycPublicRecords
         var redFlags = CachedAsync(RedFlagsCache, building.Bbl, () => GetRedFlagsAsync(building.Bbl), f => f is not { Incomplete: true });
         await Task.WhenAll(violations, buildingsOnLot, complaints, registration, redFlags);
 
-        // With neither of the two main sources, there's nothing to show: most likely the device is offline.
-        if (violations.Result is null && !complaints.Result.Loaded)
+        // With nothing at all to show, say so instead: most likely the device is offline.
+        if (violations.Result is null && !complaints.Result.Loaded && redFlags.Result is not { AnyLoaded: true })
             throw new HttpRequestException("NYC Open Data didn't answer.");
 
         return new PublicRecordReport(building, scope, buildingsOnLot.Result,
@@ -265,10 +267,13 @@ public static class NycPublicRecords
             complaints.Result.Loaded, violations.Result is not null, detailsLoaded);
     }
 
+    /// <summary>Violations matter most, so they get a little longer than the extras.</summary>
+    private static readonly TimeSpan ViolationWait = TimeSpan.FromSeconds(15);
+
     private static async Task<T?> OrDefault<T>(Task<T> task) where T : class
     {
-        try { return await task; }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException) { return null; }
+        try { return await task.WaitAsync(ViolationWait); }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException or TimeoutException) { return null; }
     }
 
     /// <summary>311 is a very large dataset and the likeliest to time out; the violations are still worth showing without it.</summary>
