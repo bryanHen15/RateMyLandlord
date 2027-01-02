@@ -636,17 +636,19 @@ public static class NycPublicRecords
         return t.Length == 0 ? text : char.ToUpperInvariant(t[0]) + t[1..];
     }
 
-    private const string Section = @"\d+(?:[-.]\d+)*(?:\s*\([0-9A-Z]{1,3}\))*";
+    private const string Section = @"\d+(?:[-.]\d+)*(?:\s*\(\s*[0-9A-Z]{1,3}\s*\))*";
 
     private const string Law = @"(?:(?:(?:ADM(?:IN)?\.?\s*CODE|HMC|MDL|RCNY|MULTIPLE DWELLING LAW)\b)|M[./]?\s?D\.?\s?LAW)";
 
     /// <summary>Section numbers, the law's name however it's abbreviated, and "and department rules" at the start.</summary>
     private static readonly Regex LeadingCitation = new(
         // "§ 27-…", "SECTION 27-…", "§ HMC", or a bare "27-2142(A) HMC"; any of them after a list letter "(B)".
-        $@"^(?:\([A-Z]\)\s*)?(?:§+|SECTIONS?(?=\s*\d)|(?=\d\d-\d{{3,4}}\S*\s*{Law}))" +
+        // The letter may also come straight before the law's name ("( C) MDL AND 28 RCNY").
+        $@"^(?:(?:(?:\d{{3}}\s*)?\(\s*[A-Z]\s*\)\s*)?(?:§+|SECTIONS?(?=\s*\d)|(?=\d\d-\d{{3,4}}\S*\s*{Law}))" +
+        $@"|(?:\d{{3}}\s*)?\(\s*[A-Z]\s*\)\s*(?={Law}))" +
         $@"(?:\s*{Section}(?:\s*(?:,|&|AND\b)\s*§?\s*{Section}|\s*;\s*\([0-9A-Z]{{1,3}}\))*)?" +
         @"(?:\s*,?\s*SUBD\.?\s*\d+)?" +
-        $@"(?:\s*,?\s*{Law}(?:\s*(?:,|&|AND\b)\s*§?\s*{Section}\s*,?\s*{Law})*)?" +
+        $@"(?:\s*,?\s*{Law}(?:\s*(?:,|&|;|AND\b)\s*§?\s*{Section}\s*,?\s*{Law}(?:\s*§\s*{Section})?)*)?" +
         @"(?:\s*(?:AND|&)\s*DEP(?:ARTMEN)?T\.?\s*RULES\s*(?:AND|&)\s*REG(?:ULATION)?S?\b)?" +
         @"[\s.,:;\-]*",
         RegexOptions.IgnoreCase);

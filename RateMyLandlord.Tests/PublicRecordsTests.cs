@@ -143,6 +143,8 @@ public class PublicRecordsTests
     [InlineData("(B) 27-2142(A) HMC: THE EXAMPLE", "The example")]
     [InlineData("(A) § HMC:FILE THE EXAMPLE", "File the example")]
     [InlineData("(2) WINDOW GUARDS MISSING", "(2) window guards missing")]
+    [InlineData("( C) MDL AND 28 RCNY REPAIR THE EXAMPLE", "Repair the example")]
+    [InlineData("567 (C) § 27-2005 HMC: THE EXAMPLE", "The example")]
     [InlineData("§ 27-2045(B)(1)(A) HMC, § 12-01, § 12-03 RCNY REPAIR, REPLACE THE EXAMPLE", "Repair, replace the example")]
     public void Violation_text_loses_a_leading_comma_and_section_numbers(string raw, string shown) =>
         Assert.Equal(shown, NycPublicRecords.CleanViolationText(raw));
