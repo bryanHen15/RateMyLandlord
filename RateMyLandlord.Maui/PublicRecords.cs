@@ -16,7 +16,8 @@ public record ViolationSummary(int OpenA, int OpenB, int OpenC, int LastThreeYea
     public int OpenTotal => OpenA + OpenB + OpenC;
 }
 
-public record OpenViolationCounts(int A, int B, int C)
+/// <param name="Orders">Open class I entries: city orders and notices, including orders to vacate.</param>
+public record OpenViolationCounts(int A, int B, int C, int Orders = 0)
 {
     public int Total => A + B + C;
 }
@@ -102,7 +103,7 @@ public record PublicRecordReport(
         return found;
     }
 
-    private static string Count(int n, string what, string plural = "s") => $"{n} {what}{(n == 1 ? "" : plural)}";
+    private static string Count(int n, string what, string plural = "s") => $"{n:N0} {what}{(n == 1 ? "" : plural)}";
 }
 
 /// <summary>Court and health records renters ask about most: evictions, HPD lawsuits, harassment findings, bedbugs.</summary>
@@ -220,7 +221,7 @@ public static class NycPublicRecords
                     ("$where", $"bbl='{building.Bbl}' AND violationstatus='Open'"),
                     ("$group", "class"));
                 int Of(string cls) => rows.Where(r => Str(r, "class") == cls).Sum(r => Int(r, "n"));
-                return new OpenViolationCounts(Of("A"), Of("B"), Of("C"));
+                return new OpenViolationCounts(Of("A"), Of("B"), Of("C"), Of("I"));
             }
             finally
             {
@@ -304,7 +305,7 @@ public static class NycPublicRecords
     {
         try
         {
-            var (top, total) = await CachedAsync(ComplaintsCache, bbl, () => Get311Async(bbl)).WaitAsync(ExtraWait);
+            var (top, total) = await CachedAsync(ComplaintsCache, bbl, () => Get311Async(bbl)).WaitAsync(ViolationWait);
             return (top, total, true);
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException or TimeoutException)
@@ -624,7 +625,7 @@ public static class NycPublicRecords
     /// <summary>"§ 27-2005 ADM CODE: REPAIR THE BROKEN..." → "Repair the broken..."</summary>
     public static string CleanViolationText(string text)
     {
-        var t = text.Trim();
+        var t = text.Trim().TrimStart(',', ' ');
         var colon = t.IndexOf(':');
         if (t.StartsWith('§') && colon is > 0 and < 160)
             t = t[(colon + 1)..];
@@ -684,6 +685,16 @@ public static class NycPublicRecords
             : null;
     }
 
+    private static readonly HashSet<string> FillerNames = new(StringComparer.Ordinal)
+        { "NA", "NONE", "NOTAPPLICABLE", "OWNER", "SELF", "SELFMANAGED", "SELFMANAGEMENT", "SAMEASOWNER", "INDIVIDUAL", "OTHER", "NO", "LLC" };
+
+    /// <summary>Registrations fill a company box they have nothing for with "N/A", "Self", a dash and the like.</summary>
+    public static bool IsFillerName(string? name)
+    {
+        var letters = new string((name ?? "").ToUpperInvariant().Where(char.IsLetterOrDigit).ToArray());
+        return letters.Length == 0 || letters.All(char.IsDigit) || FillerNames.Contains(letters);
+    }
+
     /// <summary>
     /// Company names only. HPD also lists private people as owners and agents; the app says that a person is
     /// registered but never shows or keeps the name (App Store guideline 5.1.1(viii), and tenants' and owners' privacy).
@@ -698,6 +709,8 @@ public static class NycPublicRecords
                 foreach (var c in contacts.Where(x => Str(x, "type") == type))
                 {
                     var company = Str(c, "corporationname");
+                    if (IsFillerName(company))
+                        company = null;
                     if (type is "CorporateOwner" or "Agent" && !string.IsNullOrWhiteSpace(company))
                         return ToTitle(company);
                     if (!string.IsNullOrWhiteSpace($"{company}{Str(c, "firstname")}{Str(c, "lastname")}"))
@@ -733,7 +746,7 @@ public static class NycPublicRecords
             ("$select", "building_id, filing_date, infested_dwelling_unit_count, of_dwelling_units"),
             ("$where", $"bbl='{bbl}'"),
             ("$order", "filing_date DESC"),
-            ("$limit", "500")));
+            ("$limit", "2000")));
         var vacateTask = OrNull(SoqlAsync("tb8q-a3ar",
             ("$select", "vacate_type, primary_vacate_reason, vacate_effective_date, actual_rescind_date"),
             ("$where", $"bbl='{bbl}'"),

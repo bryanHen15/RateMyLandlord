@@ -241,14 +241,14 @@ public partial class PropertyDetailPage : ContentPage
         stack.Add(RatingUi.Muted(
             $"📍  This address is one of {report.BuildingsOnLot} buildings on the same tax lot. Show violations for:", 13));
 
-        var row = new HorizontalStackLayout { Spacing = 8 };
+        var row = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap };
         foreach (var (scope, text) in new[]
                  {
                      (RecordScope.Lot, $"🏘️  Whole lot ({report.BuildingsOnLot} buildings)"),
                      (RecordScope.Building, "🏢  Just this building")
                  })
         {
-            var chip = new Button { Text = text }.SetChip(scope == report.Scope);
+            var chip = new Button { Text = text, Margin = new Thickness(0, 0, 8, 8) }.SetChip(scope == report.Scope);
             chip.Clicked += async (_, _) =>
             {
                 if (_scope == scope) return;
@@ -282,14 +282,14 @@ public partial class PropertyDetailPage : ContentPage
             ViolationTile(v.OpenC, "Open: immediately hazardous", v.OpenC > 0 ? RatingUi.Poor : RatingUi.Good),
             ViolationTile(v.OpenB, "Open: hazardous", v.OpenB > 0 ? RatingUi.Okay : RatingUi.Good),
             ViolationTile(v.OpenA, "Open: non-hazardous", RatingUi.ColorFor(0)),
-            StatTile(report.ComplaintsLoaded ? report.Total311.ToString() : "—",
+            StatTile(report.ComplaintsLoaded ? report.Total311.ToString("N0") : "—",
                 !report.ComplaintsLoaded ? "311 complaints didn't load"
                     : buildingOnly ? "311 housing complaints (12 mo, whole lot)" : "311 housing complaints (12 mo)",
                 report.Total311 > 10 ? RatingUi.Okay : RatingUi.ColorFor(0))
         ], minTileWidth: 130));
 
         View ViolationTile(int count, string caption, Color color) => report.ViolationsLoaded
-            ? StatTile(count.ToString(), caption, color)
+            ? StatTile(count.ToString("N0"), caption, color)
             : StatTile("—", $"{caption} (didn't load)", RatingUi.ColorFor(0));
 
         var where = report.BuildingsOnLot <= 1 ? "" : buildingOnly ? "In this building: " : "Across the whole lot: ";
@@ -369,7 +369,12 @@ public partial class PropertyDetailPage : ContentPage
         {
             // Each registered name links to that company's landlord page.
             var row = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap, AlignItems = Microsoft.Maui.Layouts.FlexAlignItems.Center };
-            var registered = reg.RanOut is { } ended ? $"📋  HPD registration ran out {ended:MMM yyyy}:" : "📋  Registered with HPD:";
+            var nobodyNamed = reg.Owner is null && reg.ManagingAgent is null;
+            var registered = reg.RanOut is { } ended
+                ? $"📋  HPD registration ran out {ended:MMM yyyy}" + (nobodyNamed ? "" : ":")
+                : nobodyNamed ? "📋  Registered with HPD" : "📋  Registered with HPD:";
+            if (nobodyNamed)
+                registered += reg.HasIndividual ? " by a private individual. We don't show people's names." : ".";
             row.Add(new Label { Text = registered, FontSize = 13, Margin = new Thickness(0, 0, 10, 4) });
             foreach (var (role, name) in new[] { ("Managing agent", reg.ManagingAgent), ("Owner", reg.Owner) })
             {
@@ -384,7 +389,7 @@ public partial class PropertyDetailPage : ContentPage
                 row.Add(link);
             }
             PublicRecordsContainer.Add(row);
-            if (reg.HasIndividual)
+            if (reg.HasIndividual && !nobodyNamed)
                 PublicRecordsContainer.Add(RatingUi.Muted("A private individual is also registered. We don't show people's names.", 13));
         }
 
@@ -409,7 +414,7 @@ public partial class PropertyDetailPage : ContentPage
             if (facts.YearBuilt is { } year) tiles.Add(StatTile(year.ToString(), "Year built", RatingUi.ColorFor(0)));
             if (facts.Homes is { } homes) tiles.Add(StatTile(homes.ToString(), "Homes on this lot", RatingUi.ColorFor(0)));
             if (tiles.Count > 0)
-                PublicRecordsContainer.Add(RatingUi.TileGrid(tiles));
+                PublicRecordsContainer.Add(RatingUi.TileGrid(tiles, minTileWidth: 130));
             if (facts.PropertyType is { } type)
                 PublicRecordsContainer.Add(new Label { Text = $"Property type: {type}", FontSize = 14 });
         }
@@ -482,8 +487,17 @@ public partial class PropertyDetailPage : ContentPage
     /// <summary>The serious items from the records below, listed first so nobody has to hunt for them.</summary>
     private static View ProblemsSummary(IReadOnlyList<string> problems)
     {
+        const string lot = " (on this tax lot)";
+        var allLotWide = problems.All(p => p.EndsWith(lot, StringComparison.Ordinal));
+        if (allLotWide)
+            problems = problems.Select(p => p[..^lot.Length]).ToList();
+
         var stack = new VerticalStackLayout { Spacing = 4 };
-        var heading = new Label { Text = "⚠️  Problems on record", FontSize = 15, FontFamily = "OpenSansSemibold", TextColor = RatingUi.Poor };
+        var heading = new Label
+        {
+            Text = allLotWide ? "⚠️  Problems on record for this tax lot" : "⚠️  Problems on record",
+            FontSize = 15, FontFamily = "OpenSansSemibold", TextColor = RatingUi.Poor
+        };
         SemanticProperties.SetHeadingLevel(heading, SemanticHeadingLevel.Level3);
         stack.Add(heading);
         foreach (var problem in problems)
@@ -538,12 +552,12 @@ public partial class PropertyDetailPage : ContentPage
                       ". The owner may have changed since.", RatingUi.Poor);
 
         if (f.OpenLitigations > 0)
-            Row("⚖️", $"{RatingUi.Plural(f.OpenLitigations, "open HPD housing court case")} " +
-                      $"({f.Litigations3Years} opened in the last 3 years).", RatingUi.Okay);
+            Row("⚖️", $"{RatingUi.Plural(f.OpenLitigations, "open housing court case")}, including ones brought by tenants " +
+                      $"({f.Litigations3Years:N0} opened in the last 3 years).", RatingUi.Okay);
         else if (f.Litigations3Years > 0)
-            Row("⚖️", $"{RatingUi.Plural(f.Litigations3Years, "HPD housing court case")} in the last 3 years, none open now.", neutral);
+            Row("⚖️", $"{RatingUi.Plural(f.Litigations3Years, "housing court case")} in the last 3 years, none open now.", neutral);
         else if (f.LitigationLoaded)
-            Row("✓", "No HPD housing court cases in the last 3 years.", RatingUi.Good);
+            Row("✓", "No housing court cases in HPD's records in the last 3 years.", RatingUi.Good);
 
         if (f.HasEvictions)
             Row("🚪", $"{RatingUi.Plural(f.Evictions3Years, "residential eviction")} carried out by city marshals in the last 3 years" +

@@ -107,6 +107,33 @@ public class PublicRecordsTests
         new BuildingMatch("1 Example St", "1 Example St, Bronx", "Bronx", "2000010001", bin), RecordScope.Lot, 1,
         new ViolationSummary(0, 0, 0, 0, []), [], 0, registration);
 
+    [Theory]
+    [InlineData("N/A", true)]
+    [InlineData("n.a.", true)]
+    [InlineData("Self-Managed", true)]
+    [InlineData("-", true)]
+    [InlineData("12", true)]
+    [InlineData("NA REALTY LLC", false)]
+    [InlineData("1520 SEDGWICK LLC", false)]
+    public void Filler_in_a_company_box_is_not_a_company(string name, bool filler) =>
+        Assert.Equal(filler, NycPublicRecords.IsFillerName(name));
+
+    [Fact]
+    public void A_filler_agent_gives_way_to_the_owner()
+    {
+        var reg = NycPublicRecords.SummarizeContacts(Contacts("""
+            [{"type":"Agent","corporationname":"N/A"},{"type":"CorporateOwner","corporationname":"EXAMPLE HOLDINGS LLC"}]
+            """))!;
+        Assert.Null(reg.ManagingAgent);
+        Assert.NotNull(reg.Owner);
+        Assert.False(reg.HasIndividual);
+    }
+
+    [Theory]
+    [InlineData(", § 12-01, § 12-03 RCNY REPAIR THE EXAMPLE", "Repair the example")]
+    public void Violation_text_loses_a_leading_comma_and_section_numbers(string raw, string shown) =>
+        Assert.Equal(shown, NycPublicRecords.CleanViolationText(raw));
+
     private static List<JsonElement> Contacts(string json) => [.. JsonDocument.Parse(json).RootElement.EnumerateArray()];
 
     [Fact]

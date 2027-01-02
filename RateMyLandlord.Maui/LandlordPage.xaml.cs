@@ -317,7 +317,7 @@ public partial class LandlordPage : ContentPage
 
         var note = "Source: HPD Registrations & Violations via NYC Open Data. Names are matched exactly (ignoring case); " +
                    "registrations with typos are listed above as similar names you can add. Name counts are registrations; " +
-                   "a few have no building ID or share one, so the building total can be slightly lower.";
+                   "the building list leaves out those that ran out over a year ago, so its total can be lower.";
         if (p.Truncated)
             note = "Showing the first 1,000 buildings. " + note;
         PortfolioContainer.Add(RatingUi.Muted(note, 11));
@@ -365,7 +365,7 @@ public partial class LandlordPage : ContentPage
         {
             var include = new Button
             {
-                Text = $"💡  Same company? Add “{biggestUnselected.DisplayName}” ({biggestUnselected.Buildings:N0} buildings)",
+                Text = $"💡  Same company? Add “{biggestUnselected.DisplayName}” ({biggestUnselected.Buildings:N0} registrations)",
                 Style = RatingUi.Style("SecondaryButton"),
                 LineBreakMode = LineBreakMode.WordWrap,
                 HorizontalOptions = LayoutOptions.Start

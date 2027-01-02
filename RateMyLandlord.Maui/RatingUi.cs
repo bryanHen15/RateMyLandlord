@@ -80,7 +80,7 @@ public static class RatingUi
 
     public static string Format(double score) => score.ToString("0.0", CultureInfo.InvariantCulture);
 
-    public static string Plural(int n, string word) => $"{n} {word}{(n == 1 ? "" : "s")}";
+    public static string Plural(int n, string word) => $"{n:N0} {word}{(n == 1 ? "" : "s")}";
 
     // ---------- small building blocks ----------
 

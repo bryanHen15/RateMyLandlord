@@ -56,7 +56,7 @@ public static class LandlordRecords
         if (words.Length == 0)
             return Task.FromResult(new List<RegisteredName>());
         var prefix = string.Join(' ', words.Take(2));
-        if (prefix.Length < 3)
+        if (prefix.Length < 3 || NycPublicRecords.IsFillerName(name))
             return Task.FromResult(new List<RegisteredName>());
 
         if (NameCache.TryGetValue(prefix, out var existing) && (existing.IsFaulted || existing.IsCanceled)) // a timeout cancels
@@ -64,19 +64,28 @@ public static class LandlordRecords
 
         return NameCache.GetOrAdd(prefix, async p =>
         {
-            // prefix contains only A-Z, 0-9, '&' and spaces, so it is safe inside the SoQL string literal.
+            // The city writes the same name with and without punctuation ("R.E.M.", "MAXWELL-KATES"), and it can't
+            // strip it for us: ask for the letters in order with anything between, then compare them cleaned up.
+            // The letters are only A-Z, 0-9 and '&', so they are safe inside the SoQL string literal.
+            var letters = p.Replace(" ", "");
             var rows = await NycPublicRecords.SoqlAsync("feu5-w2e2",
                 ("$select", "upper(corporationname) AS name, count(distinct registrationid) AS n"),
-                ("$where", $"upper(corporationname) like '{p}%' AND type in ('Agent','CorporateOwner')"),
+                ("$where", $"upper(corporationname) like '{string.Join('%', letters.ToCharArray())}%' AND type in ('Agent','CorporateOwner')"),
                 ("$group", "upper(corporationname)"),
                 ("$order", "n DESC"),
-                ("$limit", "12"));
+                ("$limit", "200"));
             return rows
                 .Select(r => new RegisteredName(NycPublicRecords.Str(r, "name") ?? "", NycPublicRecords.Int(r, "n")))
-                .Where(r => r.Name.Length > 0)
+                .Where(r => MatchesPrefix(r.Name, letters))
+                .Take(12)
                 .ToList();
         });
     }
+
+    /// <summary>Whether a registered name begins with these letters once punctuation and spaces are ignored.</summary>
+    public static bool MatchesPrefix(string registered, string letters) =>
+        !NycPublicRecords.IsFillerName(registered) &&
+        NormalizeName(registered).Replace(" ", "").StartsWith(letters, StringComparison.Ordinal);
 
     /// <summary>All buildings registered to any of the given (upper-cased) names, with open violations per building.</summary>
     public static Task<LandlordPortfolio> GetPortfolioAsync(IReadOnlyCollection<string> registeredNames)
