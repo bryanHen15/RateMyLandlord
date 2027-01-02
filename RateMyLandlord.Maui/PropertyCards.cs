@@ -93,7 +93,7 @@ public static class PropertyCards
     }
 
     /// <summary>Pill describing open HPD violations, e.g. "⚠️ 71 immediately hazardous · 33 hazardous HPD violations open".</summary>
-    public static Border ViolationPill(int a, int b, int c)
+    public static Border ViolationPill(int a, int b, int c, int orders = 0)
     {
         var label = new Label { FontSize = 12, FontFamily = "OpenSansSemibold", VerticalOptions = LayoutOptions.Center };
         var pill = new Border
@@ -108,17 +108,25 @@ public static class PropertyCards
         if (c > 0 || b > 0)
         {
             var parts = new List<string>();
-            if (c > 0) parts.Add($"{c} immediately hazardous");
-            if (b > 0) parts.Add($"{b} hazardous");
+            if (c > 0) parts.Add($"{c:N0} immediately hazardous");
+            if (b > 0) parts.Add($"{b:N0} hazardous");
             label.Text = $"⚠️  {string.Join(" · ", parts)} HPD violation{(b + c == 1 ? "" : "s")} open";
             var severe = c > 0;
             label.TextColor = severe ? RatingUi.Poor : RatingUi.Okay;
             pill.Themed(VisualElement.BackgroundColorProperty,
                 severe ? "PoorTintLight" : "OkayTintLight", severe ? "PoorTintDark" : "OkayTintDark");
         }
+        else if (orders > 0)
+        {
+            label.Text = a > 0
+                ? $"🏛️  {a} minor HPD violation{(a == 1 ? "" : "s")} and a city order or notice open"
+                : $"🏛️  {orders} HPD order{(orders == 1 ? "" : "s")} or notice{(orders == 1 ? "" : "s")} open";
+            label.Themed(Label.TextColorProperty, "MutedLight", "MutedDark");
+            pill.Themed(VisualElement.BackgroundColorProperty, "InputLight", "InputDark");
+        }
         else if (a > 0)
         {
-            label.Text = $"🏛️  {a} minor HPD violation{(a == 1 ? "" : "s")} open";
+            label.Text = $"🏛️  {a:N0} minor HPD violation{(a == 1 ? "" : "s")} open";
             label.Themed(Label.TextColorProperty, "MutedLight", "MutedDark");
             pill.Themed(VisualElement.BackgroundColorProperty, "InputLight", "InputDark");
         }
@@ -143,7 +151,7 @@ public static class PropertyCards
         {
             if (counts is null)
                 return;
-            host.Content = ViolationPill(counts.A, counts.B, counts.C);
+            host.Content = ViolationPill(counts.A, counts.B, counts.C, counts.Orders);
             host.IsVisible = true;
         }
 

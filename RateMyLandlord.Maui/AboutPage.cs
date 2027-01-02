@@ -36,11 +36,13 @@ public class AboutPage : ContentPage
             "A building gets a score once it has 3 reviews: their average. Any review already marked verified counts double. " +
             "\"Would rent again\" shows the share of reviewers who said yes."));
         body.Add(Section("🏛️  Where the public records come from",
-            "New York City: the Department of Housing Preservation and Development (violations, registrations, housing court cases, bedbug filings), " +
-            "311 service requests, and marshal evictions from the Department of Investigation, all through NYC Open Data. " +
+            "New York City: the Department of Housing Preservation and Development (violations, vacate orders, registrations, " +
+            "housing court cases, bedbug filings), the Department of Buildings (violations), the Health Department (rat " +
+            "inspections), 311 service requests, and marshal evictions from the Department of Investigation, all through " +
+            "NYC Open Data. " +
             "Records show what was reported or filed, not whether a landlord is at fault.\n\n" +
             "New Jersey: addresses statewide, plus property type, year built and number of homes where the state has them, from the " +
-            "NJ Office of Information Technology, Office of GIS. The state removes owner names from this data, and it doesn't include violations."));
+            "NJ Office of Information Technology, Office of GIS. The state removes owner names from this data, and it doesn't include violations. A New Jersey building's page links to the state's inspection search."));
         body.Add(Section("🤝  Review rules", ReviewRules.Summary, ("Read the community guidelines", GuidelinesUrl)));
         if (CloudSync.IsEnabled)
         {

@@ -10,7 +10,7 @@ namespace RateMyLandlord.Maui;
 public record NjBuilding(string Address, string MatchedTo, bool IsExact, double Longitude, double Latitude, string? Block, string? Lot);
 
 /// <summary>Tax-parcel facts for a building. Each one is null when the state's record leaves it blank.</summary>
-public record NjPropertyFacts(string? PropertyType, int? YearBuilt, int? Homes, string Block, string Lot)
+public record NjPropertyFacts(string? PropertyType, int? YearBuilt, int? Homes, string Block, string Lot, string? Town = null, string? County = null)
 {
     public bool HasDetails => PropertyType is not null || YearBuilt is not null || Homes is not null;
 }
@@ -26,13 +26,16 @@ public record NjParcelRow(string? PropertyClass, int Dwellings, int YearBuilt, s
 /// New Jersey address and building lookup, from two free NJ Office of GIS services (no API keys):
 ///   1. NJ_Geocode                 address → location, tax block and lot
 ///   2. Parcels + MOD-IV composite  tax parcel → property type, year built, homes
-/// The state removes owner names from the parcel data (Daniel's Law), and publishes no statewide
-/// violations dataset, so neither is available here.
+/// The state removes owner names from the parcel data (Daniel's Law). Its housing inspections can be searched
+/// on the website below but aren't offered as data, so violations aren't shown in the app.
 /// </summary>
 public static class NjPublicRecords
 {
     /// <summary>Placeholder landlord for a looked-up NJ building; the renter fills in the real name when reviewing.</summary>
     public const string UnknownLandlord = "Landlord not listed";
+
+    /// <summary>The Department of Community Affairs' public search: inspections and violations of apartment buildings.</summary>
+    public const string InspectionSearchUrl = "https://serviceportal.dca.nj.gov/ultra-bhi-home/ultra-bhi-propertysearch/";
 
     private const string GeocodeUrl = "https://geo.nj.gov/arcgis/rest/services/Tasks/NJ_Geocode/GeocodeServer";
     private const string ParcelsUrl = "https://services2.arcgis.com/XVOqAjTOJ5P6ngMu/arcgis/rest/services/Parcels_Composite_NJ_WM/FeatureServer/0/query";
@@ -81,23 +84,144 @@ public static class NjPublicRecords
 
     private static async Task<NjPropertyFacts?> LoadFactsAsync(NjBuilding b)
     {
-        const string fields = "MUN_NAME,PCLBLOCK,PCLLOT,PCLQCODE,PROP_CLASS,DWELL,YR_CONSTR";
+        const string fields = "COUNTY,MUN_NAME,PCLBLOCK,PCLLOT,PCLQCODE,PROP_CLASS,DWELL,YR_CONSTR";
         var point = string.Create(CultureInfo.InvariantCulture, $"{b.Longitude},{b.Latitude}");
         using var at = await GetArcGisAsync($"{ParcelsUrl}?f=json&returnGeometry=false&outFields={fields}&inSR=4326" +
                                             $"&geometryType=esriGeometryPoint&spatialRel=esriSpatialRelIntersects&geometry={point}");
 
         // The parcel under the point must be the block and lot the geocoder gave for this address.
         var parcel = Rows(at.RootElement).FirstOrDefault(r => Text(r, "PCLBLOCK") == b.Block && Text(r, "PCLLOT") == b.Lot);
-        if (Text(parcel, "MUN_NAME") is not { } town)
+        if (Text(parcel, "MUN_NAME") is not { } town || Text(parcel, "COUNTY") is not { } county)
             return null;
 
         // Condo units are separate rows on the same lot, not all of them under the point.
-        var where = $"MUN_NAME='{Escape(town)}' AND PCLBLOCK='{Escape(b.Block!)}' AND PCLLOT='{Escape(b.Lot!)}'";
+        // The county matters: several township names are used in more than one.
+        var where = $"COUNTY='{Escape(county)}' AND MUN_NAME='{Escape(town)}' AND " +
+                    $"PCLBLOCK='{Escape(b.Block!)}' AND PCLLOT='{Escape(b.Lot!)}'";
         using var lot = await GetArcGisAsync($"{ParcelsUrl}?f=json&returnGeometry=false&outFields={fields}&where={Uri.EscapeDataString(where)}");
         var rows = Rows(lot.RootElement).Select(r => new NjParcelRow(
             Text(r, "PROP_CLASS"), NycPublicRecords.Int(r, "DWELL"), NycPublicRecords.Int(r, "YR_CONSTR"), Text(r, "PCLQCODE")));
-        return Summarize(rows, b.Block!, b.Lot!);
+        return Summarize(rows, b.Block!, b.Lot!) is { } facts ? facts with { Town = town, County = county } : null;
     }
+
+    // ---------- The state's inspection search ----------
+
+    /// <summary>
+    /// What to type in the state's "Street Address" box: "115 Bloomfield Street, …" → "115 Bloomfield". The state abbreviates
+    /// some street types and spells out others, so the type is left off. A street name alone matches too many buildings.
+    /// </summary>
+    public static string StateSearchStreet(NjBuilding building)
+    {
+        var words = building.Address.Split(',')[0].Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+        var end = words.Count;
+        if (end > 1 && Directions.Contains(words[end - 1].TrimEnd('.')))
+            end--;
+        // Keep at least the number and one word of the name ("12 Court Street" → "12 Court").
+        return end > 2 && StreetTypes.Contains(words[end - 1].TrimEnd('.'))
+            ? string.Join(' ', words.Take(end - 1))
+            : string.Join(' ', words);
+    }
+
+    /// <summary>The parcel's town exactly as the state's Municipality list shows it, e.g. "HOBOKEN CITY".</summary>
+    public static string? StateSearchTown(NjPropertyFacts? facts)
+    {
+        if (facts?.Town is not { } town)
+            return null;
+        if (StateTownNames.TryGetValue($"{facts.County}|{town}", out var name) || StateTownNames.TryGetValue(town, out name))
+            return name;
+        return town.Replace("CITY CITY", "CITY");
+    }
+
+    /// <summary>
+    /// Towns the state's Municipality list spells differently from the parcel data. Township names used in more
+    /// than one county are keyed with the county, and the list tells them apart with a letter.
+    /// </summary>
+    private static readonly Dictionary<string, string> StateTownNames = new()
+    {
+        ["UNION CITY CITY"] = "UNION CITY (H)",
+        ["ESTELL MANOR CITY"] = "ESTELLE MANOR CITY",
+        ["E RUTHERFORD BORO"] = "EAST RUTHERFORD BORO",
+        ["FAIRLAWN BORO"] = "FAIR LAWN BORO",
+        ["HASBROUCK HGHTS BORO"] = "HASBROUCK HEIGHTS BORO",
+        ["RIVEREDGE BORO"] = "RIVER EDGE BORO",
+        ["RIVERVALE TWP"] = "RIVER VALE TWP",
+        ["SO HACKENSACK TWP"] = "SOUTH HACKENSACK TWP",
+        ["UPPER SADDLE RIV BORO"] = "UPPER SADDLE RIVER BORO",
+        ["WOOD RIDGE BORO"] = "WOOD-RIDGE BORO",
+        ["MT HOLLY TWP"] = "MOUNT HOLLY TWP",
+        ["MT LAUREL TWP"] = "MOUNT LAUREL TWP",
+        ["NO HANOVER TWP"] = "NORTH HANOVER TWP",
+        ["CHERRY HILL TWNSHP"] = "CHERRY HILL TWP",
+        ["HI NELLA BORO"] = "HI-NELLA BORO",
+        ["WOODLYNNE BORO"] = "WOOD-LYNNE BORO",
+        ["BELLEVILLE TWP"] = "BELLEVILLE TOWN",
+        ["BLOOMFIELD TWP"] = "BLOOMFIELD TOWN",
+        ["CALDWELL BORO TWP"] = "CALDWELL BORO",
+        ["ESSEX FELLS TWP"] = "ESSEX FELLS BORO",
+        ["IRVINGTON TWP"] = "IRVINGTON TOWN",
+        ["MONTCLAIR TWP"] = "MONTCLAIR TOWN",
+        ["NORTH CALDWELL TWP"] = "NORTH CALDWELL BORO",
+        ["NUTLEY TWP"] = "NUTLEY TOWN",
+        ["ORANGE CITY TWP"] = "ORANGE CITY",
+        ["SOUTH ORANGE VILLAGE TW"] = "SOUTH ORANGE VILLAGE",
+        ["VERONA TWP"] = "VERONA BORO",
+        ["WEST CALDWELL TWP"] = "WEST CALDWELL BORO",
+        ["WEST ORANGE TWP"] = "WEST ORANGE TOWN",
+        ["SO HARRISON TWP"] = "SOUTH HARRISON TWP",
+        ["PRINCETON"] = "PRINCETON-CONSOLIDATED",
+        ["SPRING LAKE HEIGHTS BOR"] = "SPRING LAKE HEIGHTS BORO",
+        ["DOVER TOWN"] = "DOVER",
+        ["PARSIPPANY TR HLS TWP"] = "PARSIPPANY-TROY HILLS TWP",
+        ["PT PLEASANT BEACH BORO"] = "POINT PLEASANT BEACH BORO",
+        ["TOMS RIVER TWP"] = "TOMS RIVER",
+        ["WOODLAND PARK BORO"] = "WOODLAND PARK",
+        ["CARNEYS POINT TOWNSHIP"] = "CARNEYS POINT TWP",
+        ["ALLOWAY TOWNSHIP"] = "ALLOWAY TWP",
+        ["LOWER ALLOWAY CREEK TWP"] = "LOWER ALLOWAYS CREEK TWP",
+        ["PEAPACK GLADSTONE BORO"] = "PEAPACK-GLADSTONE BORO",
+        ["SO BOUND BROOK BORO"] = "SOUTH BOUND BROOK BORO",
+        ["ATLANTIC|HAMILTON TWP"] = "HAMILTON TWP (A)",
+        ["MERCER|HAMILTON TWP"] = "HAMILTON TWP (M)",
+        ["BERGEN|WASHINGTON TWP"] = "WASHINGTON TWP (BE)",
+        ["BURLINGTON|WASHINGTON TWP"] = "WASHINGTON TWP (BU)",
+        ["GLOUCESTER|WASHINGTON TWP"] = "WASHINGTON TWP (G)",
+        ["MORRIS|WASHINGTON TWP"] = "WASHINGTON TWP (M)",
+        ["WARREN|WASHINGTON TWP"] = "WASHINGTON TWP (W)",
+        ["BURLINGTON|MANSFIELD TWP"] = "MANSFIELD TWP (B)",
+        ["WARREN|MANSFIELD TWP"] = "MANSFIELD TWP (W)",
+        ["BURLINGTON|SPRINGFIELD TWP"] = "SPRINGFIELD TWP (B)",
+        ["UNION|SPRINGFIELD TWP"] = "SPRINGFIELD TWP (U)",
+        ["CUMBERLAND|FAIRFIELD TWP"] = "FAIRFIELD TWP (C)",
+        ["ESSEX|FAIRFIELD TWP"] = "FAIRFIELD TWP (E)",
+        ["CUMBERLAND|GREENWICH TWP"] = "GREENWICH TWP (C)",
+        ["GLOUCESTER|GREENWICH TWP"] = "GREENWICH TWP (G)",
+        ["WARREN|GREENWICH TWP"] = "GREENWICH TWP (W)",
+        ["CUMBERLAND|HOPEWELL TWP"] = "HOPEWELL TWP (C)",
+        ["MERCER|HOPEWELL TWP"] = "HOPEWELL TWP (M)",
+        ["CUMBERLAND|LAWRENCE TWP"] = "LAWRENCE TWP (C)",
+        ["MERCER|LAWRENCE TWP"] = "LAWRENCE TWP (M)",
+        ["GLOUCESTER|FRANKLIN TWP"] = "FRANKLIN TWP (G)",
+        ["HUNTERDON|FRANKLIN TWP"] = "FRANKLIN TWP (H)",
+        ["SOMERSET|FRANKLIN TWP"] = "FRANKLIN TWP (S)",
+        ["WARREN|FRANKLIN TWP"] = "FRANKLIN TWP (W)",
+        ["GLOUCESTER|MONROE TWP"] = "MONROE TWP (G)",
+        ["MIDDLESEX|MONROE TWP"] = "MONROE TWP (M)",
+        ["HUNTERDON|UNION TWP"] = "UNION TWP (H)",
+        ["UNION|UNION TWP"] = "UNION TWP (U)",
+        ["MONMOUTH|OCEAN TWP"] = "OCEAN TWP (M)",
+        ["OCEAN|OCEAN TWP"] = "OCEAN TWP (O)",
+    };
+
+    private static readonly HashSet<string> StreetTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Street", "St", "Avenue", "Ave", "Road", "Rd", "Boulevard", "Blvd", "Place", "Pl", "Drive", "Dr",
+        "Court", "Ct", "Lane", "Ln", "Terrace", "Ter", "Parkway", "Pkwy", "Circle", "Cir", "Highway", "Hwy", "Way"
+    };
+
+    private static readonly HashSet<string> Directions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "North", "South", "East", "West", "N", "S", "E", "W"
+    };
 
     // ---------- Parsing (pure, covered by tests) ----------
 
@@ -190,7 +314,8 @@ public static class NjPublicRecords
             _ => null
         };
         // Other classes fill the dwelling count with placeholders, so only trust it on housing.
-        var homes = residential.Sum(r => r.Dwellings);
+        // An apartment building has at least five; a smaller number there is a placeholder, so say nothing.
+        var homes = residential.Any(r => r.PropertyClass == "4C" && r.Dwellings < 5) ? 0 : residential.Sum(r => r.Dwellings);
         var year = main.Where(r => r.YearBuilt is > 1600 and < 2200)
             .GroupBy(r => r.YearBuilt).OrderByDescending(g => g.Count()).Select(g => (int?)g.Key).FirstOrDefault();
         return new NjPropertyFacts(type, year, homes > 0 ? homes : null, block, lot);

@@ -15,7 +15,17 @@ public partial class PropertyDetailPage : ContentPage
     public PropertyDetailPage(LandlordProperty property, LookupResult? preloadedRecords = null)
     {
         InitializeComponent();
-        SizeChanged += (_, _) => RatingUi.StackWhenNarrow(HeroGrid, ScoreCard, Width);
+        SizeChanged += (_, _) =>
+        {
+            RatingUi.StackWhenNarrow(HeroGrid, ScoreCard, Width);
+            if (Width <= 0) return;
+            // On a phone the landlord's name needs the width: the buttons move out of its way.
+            var narrow = Width < RatingUi.NarrowWidth;
+            LandlordPillButton.IsVisible = !narrow;
+            Grid.SetRow(LandlordCardButton, narrow ? 1 : 0);
+            Grid.SetColumn(LandlordCardButton, narrow ? 1 : 2);
+            LandlordCardButton.HorizontalOptions = narrow ? LayoutOptions.Start : LayoutOptions.Fill;
+        };
         _property = property;
 
         // Header pill acts as a button: tap / Enter opens the landlord page, hover brightens it.
@@ -159,8 +169,10 @@ public partial class PropertyDetailPage : ContentPage
         PublicRecordsContainer.Add(PublicRecordsHeader());
         var loading = new HorizontalStackLayout { Spacing = 12 };
         loading.Add(new ActivityIndicator { IsRunning = true, WidthRequest = 22, HeightRequest = 22, Color = RatingUi.Brand });
-        loading.Add(RatingUi.Muted("Checking public records… this can take a few seconds."));
+        var progress = RatingUi.Muted("Checking public records… this can take a few seconds.");
+        loading.Add(progress);
         PublicRecordsContainer.Add(loading);
+        _ = ShowViolationsFirstAsync(progress);
 
         try
         {
@@ -190,6 +202,24 @@ public partial class PropertyDetailPage : ContentPage
         }
     }
 
+    /// <summary>
+    /// The violation count usually answers well before the rest of a New York City report, so show it while waiting.
+    /// Does nothing for other addresses. If the whole report is already on screen, the label is gone with the spinner.
+    /// </summary>
+    private async Task ShowViolationsFirstAsync(Label progress)
+    {
+        try
+        {
+            if (await PublicRecordLookup.GetOpenViolationsAsync(_property.PropertyAddress) is { } open)
+                progress.Text = $"Open HPD violations on this tax lot: {open.C} immediately hazardous, {open.B} hazardous. " +
+                                "Still checking the other records…";
+        }
+        catch (Exception)
+        {
+            // The full lookup reports its own errors.
+        }
+    }
+
     /// <param name="newJersey">Null before we know which records apply.</param>
     private static View PublicRecordsHeader(bool? newJersey = null)
     {
@@ -198,7 +228,7 @@ public partial class PropertyDetailPage : ContentPage
         stack.Add(RatingUi.Muted(newJersey switch
         {
             true => "Address and building facts from the state's tax parcel data",
-            false => "Official HPD violations, 311 complaints, evictions, lawsuits and bedbug reports",
+            false => "Official city violations, 311 complaints, vacate orders, evictions, lawsuits and pest records",
             _ => "New York City housing records and New Jersey building facts"
         }, 13));
         return stack;
@@ -211,14 +241,14 @@ public partial class PropertyDetailPage : ContentPage
         stack.Add(RatingUi.Muted(
             $"📍  This address is one of {report.BuildingsOnLot} buildings on the same tax lot. Show violations for:", 13));
 
-        var row = new HorizontalStackLayout { Spacing = 8 };
+        var row = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap };
         foreach (var (scope, text) in new[]
                  {
                      (RecordScope.Lot, $"🏘️  Whole lot ({report.BuildingsOnLot} buildings)"),
                      (RecordScope.Building, "🏢  Just this building")
                  })
         {
-            var chip = new Button { Text = text }.SetChip(scope == report.Scope);
+            var chip = new Button { Text = text, Margin = new Thickness(0, 0, 8, 8) }.SetChip(scope == report.Scope);
             chip.Clicked += async (_, _) =>
             {
                 if (_scope == scope) return;
@@ -240,30 +270,52 @@ public partial class PropertyDetailPage : ContentPage
         PublicRecordsContainer.Children.Clear();
         PublicRecordsContainer.Add(PublicRecordsHeader(newJersey: false));
 
-        if (report.BuildingsOnLot > 1)
+        if (report.Problems() is { Count: > 0 } problems)
+            PublicRecordsContainer.Add(ProblemsSummary(problems));
+
+        if (report.BuildingsOnLot > 1 && NycPublicRecords.HasOwnBin(report.Building.Bin))
             PublicRecordsContainer.Add(ScopeToggle(report));
 
         // Open violations by severity: four across on desktop, two by two on phones.
         PublicRecordsContainer.Add(RatingUi.TileGrid(
         [
-            StatTile(v.OpenC.ToString(), "Open: immediately hazardous", v.OpenC > 0 ? RatingUi.Poor : RatingUi.Good),
-            StatTile(v.OpenB.ToString(), "Open: hazardous", v.OpenB > 0 ? RatingUi.Okay : RatingUi.Good),
-            StatTile(v.OpenA.ToString(), "Open: non-hazardous", RatingUi.ColorFor(0)),
-            StatTile(report.Total311.ToString(),
-                buildingOnly ? "311 housing complaints (12 mo, whole lot)" : "311 housing complaints (12 mo)",
+            ViolationTile(v.OpenC, "Open: immediately hazardous", v.OpenC > 0 ? RatingUi.Poor : RatingUi.Good),
+            ViolationTile(v.OpenB, "Open: hazardous", v.OpenB > 0 ? RatingUi.Okay : RatingUi.Good),
+            ViolationTile(v.OpenA, "Open: non-hazardous", RatingUi.ColorFor(0)),
+            StatTile(report.ComplaintsLoaded ? report.Total311.ToString("N0") : "—",
+                !report.ComplaintsLoaded ? "311 complaints didn't load"
+                    : buildingOnly ? "311 housing complaints (12 mo, whole lot)" : "311 housing complaints (12 mo)",
                 report.Total311 > 10 ? RatingUi.Okay : RatingUi.ColorFor(0))
-        ]));
+        ], minTileWidth: 130));
+
+        View ViolationTile(int count, string caption, Color color) => report.ViolationsLoaded
+            ? StatTile(count.ToString("N0"), caption, color)
+            : StatTile("—", $"{caption} (didn't load)", RatingUi.ColorFor(0));
 
         var where = report.BuildingsOnLot <= 1 ? "" : buildingOnly ? "In this building: " : "Across the whole lot: ";
         PublicRecordsContainer.Add(RatingUi.Muted(
-            v.OpenTotal == 0 && v.LastThreeYears == 0
-                ? $"✓ {where}No HPD violations recorded in the last 3 years."
-                : $"{where}{v.LastThreeYears} HPD violation{(v.LastThreeYears == 1 ? "" : "s")} issued in the last 3 years, {v.OpenTotal} still open.", 13));
+            !report.ViolationsLoaded
+                ? "HPD violations didn't load. This doesn't mean there are none."
+                : v.OpenTotal == 0 && v.LastThreeYears == 0
+                    ? $"✓ {where}No HPD violations recorded in the last 3 years."
+                    : $"{where}{v.LastThreeYears:N0} HPD violation{(v.LastThreeYears == 1 ? "" : "s")} issued in the last 3 years, {v.OpenTotal:N0} still open.", 13));
+        if (v.OpenOrders > 0)
+            PublicRecordsContainer.Add(RatingUi.Muted(
+                $"{where}{v.OpenOrders} HPD {(v.OpenOrders == 1 ? "order or notice is" : "orders or notices are")} also open, " +
+                "such as for a missing registration or a vacated apartment.", 13));
         if (buildingOnly)
             PublicRecordsContainer.Add(RatingUi.Muted("311 doesn't record individual buildings, so complaints still cover the whole lot.", 12));
 
         if (report.RedFlags is { } flags)
-            PublicRecordsContainer.Add(RedFlagsSection(flags, report.BuildingsOnLot > 1));
+            PublicRecordsContainer.Add(RedFlagsSection(flags, report.RedFlagsMayBeAnotherBuilding));
+
+        if (report.Incomplete)
+        {
+            PublicRecordsContainer.Add(RatingUi.Muted("Some city records didn't load, so this page is incomplete.", 13));
+            var retry = new Button { Text = "Try again", Style = RatingUi.Style("SecondaryButton"), HorizontalOptions = LayoutOptions.Start };
+            retry.Clicked += async (_, _) => await LoadPublicRecordsAsync();
+            PublicRecordsContainer.Add(retry);
+        }
 
         // Top 311 complaint types
         if (report.Complaints311.Count > 0)
@@ -291,12 +343,14 @@ public partial class PropertyDetailPage : ContentPage
         if (v.RecentOpen.Count > 0)
         {
             PublicRecordsContainer.Add(new Label { Text = "Latest open violations", FontSize = 13, FontFamily = "OpenSansSemibold" });
-            foreach (var item in v.RecentOpen)
+            // The newest few, the most serious of them first.
+            foreach (var item in v.RecentOpen.OrderBy(i => i.Class switch { "C" => 0, "B" => 1, "A" => 2, _ => 3 }))
             {
                 var (color, name) = item.Class switch
                 {
                     "C" => (RatingUi.Poor, "Class C · immediately hazardous"),
                     "B" => (RatingUi.Okay, "Class B · hazardous"),
+                    "I" => (RatingUi.MutedText, "Class I · city order or notice"),
                     _ => (RatingUi.MutedText, "Class A · non-hazardous")
                 };
                 var row = new VerticalStackLayout { Spacing = 2 };
@@ -315,7 +369,13 @@ public partial class PropertyDetailPage : ContentPage
         {
             // Each registered name links to that company's landlord page.
             var row = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap, AlignItems = Microsoft.Maui.Layouts.FlexAlignItems.Center };
-            row.Add(new Label { Text = "📋  Registered with HPD:", FontSize = 13, Margin = new Thickness(0, 0, 10, 4) });
+            var nobodyNamed = reg.Owner is null && reg.ManagingAgent is null;
+            var registered = reg.RanOut is { } ended
+                ? $"📋  HPD registration ran out {ended:MMM yyyy}" + (nobodyNamed ? "" : ":")
+                : nobodyNamed ? "📋  Registered with HPD" : "📋  Registered with HPD:";
+            if (nobodyNamed)
+                registered += reg.HasIndividual ? " by a private individual. We don't show people's names." : ".";
+            row.Add(new Label { Text = registered, FontSize = 13, Margin = new Thickness(0, 0, 10, 4) });
             foreach (var (role, name) in new[] { ("Managing agent", reg.ManagingAgent), ("Owner", reg.Owner) })
             {
                 if (name is null) continue;
@@ -328,15 +388,17 @@ public partial class PropertyDetailPage : ContentPage
                     $"{role}: {name}", "Opens the landlord's page");
                 row.Add(link);
             }
-            if (reg.HasIndividual)
-                row.Add(RatingUi.Muted("A private individual is also registered. We don't show people's names.", 13));
             PublicRecordsContainer.Add(row);
+            if (reg.HasIndividual && !nobodyNamed)
+                PublicRecordsContainer.Add(RatingUi.Muted("A private individual is also registered. We don't show people's names.", 13));
         }
 
         PublicRecordsContainer.Add(RatingUi.Muted(
             $"Matched to {report.Building.Label} (BBL {report.Building.Bbl}, BIN {report.Building.Bin}). " +
-            "Sources: NYC HPD, 311, Department of Investigation (marshal evictions) via NYC Open Data. " +
+            "Sources: NYC HPD, Department of Buildings, Health Department (rat inspections), 311, Department of Investigation " +
+            "(marshal evictions) via NYC Open Data. " +
             "Public records show reported problems, not tenant opinions.", 11));
+        PublicRecordsContainer.Add(BeforeYouSign(TenantHelp.NewYorkCity()));
     }
 
     /// <summary>NJ building facts, and a plain statement of what the state doesn't publish so a short card isn't read as a clean record.</summary>
@@ -352,7 +414,7 @@ public partial class PropertyDetailPage : ContentPage
             if (facts.YearBuilt is { } year) tiles.Add(StatTile(year.ToString(), "Year built", RatingUi.ColorFor(0)));
             if (facts.Homes is { } homes) tiles.Add(StatTile(homes.ToString(), "Homes on this lot", RatingUi.ColorFor(0)));
             if (tiles.Count > 0)
-                PublicRecordsContainer.Add(RatingUi.TileGrid(tiles));
+                PublicRecordsContainer.Add(RatingUi.TileGrid(tiles, minTileWidth: 130));
             if (facts.PropertyType is { } type)
                 PublicRecordsContainer.Add(new Label { Text = $"Property type: {type}", FontSize = 14 });
         }
@@ -370,59 +432,157 @@ public partial class PropertyDetailPage : ContentPage
                 : "The street and town matched, but the exact building isn't in the state's address list, so there are no building facts to show."));
         }
 
+        var town = NjPublicRecords.StateSearchTown(report.Facts) ?? "your town";
         PublicRecordsContainer.Add(RatingUi.Muted(
-            "Owner names and housing violations aren't available here: New Jersey removes owner names from this data, " +
-            "and we don't have a statewide source for violations.", 13));
+            "Violations aren't shown here, so this isn't a clean record. New Jersey inspects apartment buildings. " +
+            $"On the state's site, type \"{NjPublicRecords.StateSearchStreet(report.Building)}\" under Street Address " +
+            $"and pick {town} under Municipality. If nothing comes up, try just the street name. " +
+            "Owner names are removed from the data this app uses.", 13));
+        var inspections = new Button
+        {
+            Text = "Search state inspections  ↗",
+            Style = RatingUi.Style("SecondaryButton"),
+            HorizontalOptions = LayoutOptions.Start
+        };
+        SemanticProperties.SetHint(inspections, "Opens New Jersey's website in your browser");
+        inspections.Clicked += async (_, _) => await OpenWebPageAsync(NjPublicRecords.InspectionSearchUrl);
+        PublicRecordsContainer.Add(inspections);
 
         var lot = report.Facts is { } f ? $" (block {f.Block}, lot {f.Lot})" : "";
         PublicRecordsContainer.Add(RatingUi.Muted(
             $"Matched to {report.Building.MatchedTo}{lot}. Source: NJ Office of Information Technology, Office of GIS.", 11));
+        PublicRecordsContainer.Add(BeforeYouSign(TenantHelp.NewJersey(report.Facts?.YearBuilt)));
     }
 
-    /// <summary>Evictions, HPD lawsuits, harassment findings and bedbugs: what renters ask about before signing.</summary>
+    /// <summary>What to ask for before signing, each with its official page.</summary>
+    private View BeforeYouSign(IReadOnlyList<HelpItem> items)
+    {
+        var stack = new VerticalStackLayout { Spacing = 10 };
+        var heading = new Label { Text = "Before you sign", FontSize = 15, FontFamily = "OpenSansSemibold" };
+        SemanticProperties.SetHeadingLevel(heading, SemanticHeadingLevel.Level3);
+        stack.Add(heading);
+        foreach (var item in items)
+        {
+            var row = new Grid { ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star)], ColumnSpacing = 10 };
+            row.Add(new Label { Text = item.Icon, FontSize = 15 }, 0);
+            var text = new VerticalStackLayout { Spacing = 2 };
+            text.Add(new Label { Text = item.Text, FontSize = 14 });
+            var link = new Button { Text = $"{item.LinkLabel}  ↗", Style = RatingUi.Style("Chip"), HorizontalOptions = LayoutOptions.Start };
+            SemanticProperties.SetHint(link, "Opens an official website in your browser");
+            link.Clicked += async (_, _) => await OpenWebPageAsync(item.Url);
+            text.Add(link);
+            row.Add(text, 1);
+            stack.Add(row);
+        }
+        stack.Add(RatingUi.Muted(TenantHelp.Disclaimer, 11));
+        return RatingUi.Card(stack, new Thickness(14, 12));
+    }
+
+    private async Task OpenWebPageAsync(string url)
+    {
+        try { await Browser.Default.OpenAsync(url, BrowserLaunchMode.SystemPreferred); }
+        catch (Exception) { await DisplayAlertAsync("Couldn't open your browser", url, "OK"); }
+    }
+
+    /// <summary>The serious items from the records below, listed first so nobody has to hunt for them.</summary>
+    private static View ProblemsSummary(IReadOnlyList<string> problems)
+    {
+        const string lot = " (on this tax lot)";
+        var allLotWide = problems.All(p => p.EndsWith(lot, StringComparison.Ordinal));
+        if (allLotWide)
+            problems = problems.Select(p => p[..^lot.Length]).ToList();
+
+        var stack = new VerticalStackLayout { Spacing = 4 };
+        var heading = new Label
+        {
+            Text = allLotWide ? "⚠️  Problems on record for this tax lot" : "⚠️  Problems on record",
+            FontSize = 15, FontFamily = "OpenSansSemibold", TextColor = RatingUi.Poor
+        };
+        SemanticProperties.SetHeadingLevel(heading, SemanticHeadingLevel.Level3);
+        stack.Add(heading);
+        foreach (var problem in problems)
+        {
+            var row = new Grid { ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star)], ColumnSpacing = 8 };
+            row.Add(new Label { Text = "•", FontSize = 14 }, 0);
+            row.Add(new Label { Text = problem, FontSize = 14 }, 1);
+            stack.Add(row);
+        }
+        return RatingUi.Card(stack, new Thickness(14, 10));
+    }
+
+    /// <summary>Vacate orders, lawsuits, evictions, bedbugs and rats: what renters ask about before signing.</summary>
     private static View RedFlagsSection(TenantRedFlags f, bool lotWide)
     {
         var stack = new VerticalStackLayout { Spacing = 6 };
-        stack.Add(new Label { Text = "Court, eviction and bedbug records", FontSize = 13, FontFamily = "OpenSansSemibold" });
+        stack.Add(new Label { Text = "Court, safety and pest records", FontSize = 13, FontFamily = "OpenSansSemibold" });
 
         void Row(string emoji, string text, Color color)
         {
-            var row = new Grid { ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star)], ColumnSpacing = 10 };
-            row.Add(new Label { Text = emoji, FontSize = 15 }, 0);
+            // A fixed icon column, so ticks and emoji leave the words lined up.
+            var row = new Grid { ColumnDefinitions = [new(24), new(GridLength.Star)], ColumnSpacing = 8 };
+            row.Add(new Label { Text = emoji, FontSize = 15, HorizontalTextAlignment = TextAlignment.Center }, 0);
             row.Add(new Label { Text = text, FontSize = 14, TextColor = color }, 1);
             stack.Add(row);
         }
 
         var neutral = RatingUi.MutedText;
 
+        if (f.Vacates is { NotLifted: > 0 } order)
+            Row("⛔", "HPD vacate order for " + (order.EntireBuilding ? "an entire building here" : "part of a building here") +
+                      (order.Reason is { } reason ? $" ({reason.ToLowerInvariant()})" : "") +
+                      (order.Dated is { } dated ? $", dated {dated:MMM yyyy}." : ".") +
+                      " The city's data shows no date it was lifted.", RatingUi.Poor);
+        else if (f.Vacates is { Lifted3Years: > 0 } lifted)
+            Row("⛔", $"{RatingUi.Plural(lifted.Lifted3Years, "HPD vacate order")} lifted in the last 3 years, none without a lift date.", neutral);
+        else if (f.Vacates is not null)
+            Row("✓", "No open HPD vacate order. Buildings Department orders aren't checked.", RatingUi.Good);
+
+        if (f.Buildings is { Active: > 0 } dob)
+            Row("🏗️", $"{dob.Active} Buildings Department summons{(dob.Active == 1 ? "" : "es")} from the last 3 years not marked resolved" +
+                      (dob.MostSerious > 0 ? $", {dob.MostSerious} of them Class 1 (immediately hazardous)" : "") +
+                      (dob.Latest is { } issued ? $". Latest issued {issued:MMM yyyy}." : ".") +
+                      " Some may still be waiting for a hearing.",
+                dob.MostSerious > 0 ? RatingUi.Poor : RatingUi.Okay);
+        else if (f.Buildings is not null)
+            Row("✓", "No unresolved Buildings Department summonses from the last 3 years.", RatingUi.Good);
+
         if (f.HarassmentFinding)
-            Row("⚖️", "HPD has won a tenant harassment finding against this building's owner in housing court.", RatingUi.Poor);
+            Row("⚖️", "Housing court records show a tenant harassment finding here" +
+                      (f.HarassmentCaseOpened is { } opened ? $", in a case opened in {opened.Year}" : "") +
+                      ". The owner may have changed since.", RatingUi.Poor);
 
         if (f.OpenLitigations > 0)
-            Row("⚖️", $"{RatingUi.Plural(f.OpenLitigations, "open HPD housing court case")} " +
-                      $"({f.Litigations3Years} opened in the last 3 years).", RatingUi.Okay);
+            Row("⚖️", $"{RatingUi.Plural(f.OpenLitigations, "open housing court case")}, including ones brought by tenants " +
+                      $"({f.Litigations3Years:N0} opened in the last 3 years).", RatingUi.Okay);
         else if (f.Litigations3Years > 0)
-            Row("⚖️", $"{RatingUi.Plural(f.Litigations3Years, "HPD housing court case")} in the last 3 years, none open now.", neutral);
-        else
-            Row("✓", "No HPD housing court cases in the last 3 years.", RatingUi.Good);
+            Row("⚖️", $"{RatingUi.Plural(f.Litigations3Years, "housing court case")} in the last 3 years, none open now.", neutral);
+        else if (f.LitigationLoaded)
+            Row("✓", "No housing court cases in HPD's records in the last 3 years.", RatingUi.Good);
 
         if (f.HasEvictions)
             Row("🚪", $"{RatingUi.Plural(f.Evictions3Years, "residential eviction")} carried out by city marshals in the last 3 years" +
                       (f.LastEviction is { } last ? $", most recently {last:MMM yyyy}." : "."),
                 f.Evictions3Years >= 3 ? RatingUi.Poor : RatingUi.Okay);
-        else
-            Row("✓", "No marshal evictions in the last 3 years.", RatingUi.Good);
+        else if (f.EvictionsLoaded)
+            Row("✓", "No marshal evictions matched to this tax lot in the last 3 years. Some city records have no lot number.",
+                RatingUi.Good);
 
         if (f.BedbugFiledOn is { } filed)
         {
             var when = filed.ToString("MMM yyyy");
             if (f.HasBedbugs)
-                Row("🐛", $"Bedbugs: the owner reported {f.BedbugInfestedUnits} infested " +
+                Row("🐛", $"Bedbugs: the owner reported {f.BedbugInfestedUnits:N0} infested " +
                           $"unit{(f.BedbugInfestedUnits == 1 ? "" : "s")}" +
-                          (f.BedbugTotalUnits is { } units ? $" of {units}" : "") + $" in the annual filing ({when}).", RatingUi.Okay);
+                          (f.BedbugTotalUnits is { } units ? $" of {units:N0}" : "") + $" in the annual filing ({when}).", RatingUi.Okay);
             else
                 Row("✓", $"No bedbug infestations in the owner's latest annual filing ({when}).", RatingUi.Good);
         }
+
+        if (f.Rodents is { RatFindings: > 0 } rats)
+            Row("🐀", $"City inspectors found rat activity here in {RatingUi.Plural(rats.RatFindings, "inspection")} in the last 3 years" +
+                      (rats.LastRatFinding is { } seen ? $", most recently {seen:MMM yyyy}." : "."), RatingUi.Okay);
+        else if (f.Rodents is { Inspections: > 0 })
+            Row("✓", "No rat activity found in city inspections in the last 3 years.", RatingUi.Good);
 
         if (lotWide)
             stack.Add(RatingUi.Muted("These records cover the whole tax lot.", 12));

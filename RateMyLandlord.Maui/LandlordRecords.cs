@@ -9,7 +9,8 @@ public record RegisteredName(string Name, int Buildings)
     public string DisplayName => NycPublicRecords.ToTitle(Name);
 }
 
-public record PortfolioBuilding(string Address, string Borough, string Bin, string Bbl, int OpenA, int OpenB, int OpenC)
+public record PortfolioBuilding(string Address, string Borough, string Bin, string Bbl, int OpenA, int OpenB, int OpenC,
+    int OpenOrders = 0)
 {
     public int Hazardous => OpenB + OpenC;
     public int OpenTotal => OpenA + OpenB + OpenC;
@@ -56,7 +57,7 @@ public static class LandlordRecords
         if (words.Length == 0)
             return Task.FromResult(new List<RegisteredName>());
         var prefix = string.Join(' ', words.Take(2));
-        if (prefix.Length < 3)
+        if (prefix.Length < 3 || NycPublicRecords.IsFillerName(name))
             return Task.FromResult(new List<RegisteredName>());
 
         if (NameCache.TryGetValue(prefix, out var existing) && (existing.IsFaulted || existing.IsCanceled)) // a timeout cancels
@@ -64,19 +65,50 @@ public static class LandlordRecords
 
         return NameCache.GetOrAdd(prefix, async p =>
         {
-            // prefix contains only A-Z, 0-9, '&' and spaces, so it is safe inside the SoQL string literal.
-            var rows = await NycPublicRecords.SoqlAsync("feu5-w2e2",
-                ("$select", "upper(corporationname) AS name, count(distinct registrationid) AS n"),
-                ("$where", $"upper(corporationname) like '{p}%' AND type in ('Agent','CorporateOwner')"),
-                ("$group", "upper(corporationname)"),
-                ("$order", "n DESC"),
-                ("$limit", "12"));
-            return rows
+            // The city writes the same name with and without punctuation ("R.E.M.", "MAXWELL-KATES"), and it can't
+            // strip it for us: ask for the letters in order with anything between, then compare them cleaned up.
+            // The letters are only A-Z, 0-9 and '&', so they are safe inside the SoQL string literal.
+            var letters = p.Replace(" ", "");
+            // Short names match thousands that way, so the plain "starts with" is asked too and comes first.
+            async Task<List<RegisteredName>> Ask(string like, string limit) => (await NycPublicRecords.SoqlAsync("feu5-w2e2",
+                    ("$select", "upper(corporationname) AS name, count(distinct registrationid) AS n"),
+                    ("$where", $"upper(corporationname) like '{like}' AND type in ('Agent','CorporateOwner')"),
+                    ("$group", "upper(corporationname)"),
+                    ("$order", "n DESC"),
+                    ("$limit", limit)))
                 .Select(r => new RegisteredName(NycPublicRecords.Str(r, "name") ?? "", NycPublicRecords.Int(r, "n")))
-                .Where(r => r.Name.Length > 0)
+                .Where(r => MatchesPrefix(r.Name, letters))
+                .ToList();
+
+            var exact = Ask($"{p}%", "12");
+            var loose = Ask($"{string.Join('%', letters.ToCharArray())}%", "200");
+            await Task.WhenAll(exact, loose);
+            return exact.Result.Concat(loose.Result)
+                .DistinctBy(r => r.Name)
+                .OrderByDescending(r => r.Buildings)
+                .Take(12)
+                .Concat(exact.Result)
+                .DistinctBy(r => r.Name)
                 .ToList();
         });
     }
+
+    /// <summary>
+    /// Whether two registered names are one company written differently: the same once punctuation and spaces are
+    /// ignored. For longer names a closing "Inc" doesn't matter either.
+    /// </summary>
+    public static bool SameCompany(string first, string second)
+    {
+        static string Letters(string name) => NormalizeName(name).Replace(" ", "");
+        static string Core(string letters) =>
+            Regex.Replace(letters, "(INCORPORATED|INC)$", "") is { Length: >= 8 } core ? core : letters;
+        return Core(Letters(first)) == Core(Letters(second));
+    }
+
+    /// <summary>Whether a registered name begins with these letters once punctuation and spaces are ignored.</summary>
+    public static bool MatchesPrefix(string registered, string letters) =>
+        !NycPublicRecords.IsFillerName(registered) &&
+        NormalizeName(registered).Replace(" ", "").StartsWith(letters, StringComparison.Ordinal);
 
     /// <summary>All buildings registered to any of the given (upper-cased) names, with open violations per building.</summary>
     public static Task<LandlordPortfolio> GetPortfolioAsync(IReadOnlyCollection<string> registeredNames)
@@ -111,11 +143,14 @@ public static class LandlordRecords
         var truncated = regIds.Count > MaxBuildings;
         regIds = regIds.Take(MaxBuildings).ToList();
 
-        // 2. buildings for those registrations (chunked to keep URLs short)
+        // 2. buildings for those registrations (chunked to keep URLs short). One that ran out over a year ago no
+        // longer says who is responsible, as on the building page.
+        var stillListed = DateTime.Today.AddYears(-1).ToString("yyyy-MM-dd'T'00:00:00", System.Globalization.CultureInfo.InvariantCulture);
         var buildingChunks = await Task.WhenAll(regIds.Chunk(ChunkSize).Select(chunk =>
             NycPublicRecords.SoqlAsync("tesw-yqqr",
                 ("$select", "bin, boroid, block, lot, housenumber, streetname"),
-                ("$where", $"registrationid in ({string.Join(",", chunk)})"),
+                ("$where", $"registrationid in ({string.Join(",", chunk)}) AND " +
+                           $"(registrationenddate IS NULL OR registrationenddate>='{stillListed}')"),
                 ("$limit", "5000"))));
 
         var buildings = buildingChunks.SelectMany(c => c)
@@ -129,11 +164,12 @@ public static class LandlordRecords
                 return (Bin: bin, Bbl: bbl, Borough: Boroughs[boro], Address: boro == 0 ? street : $"{street}, {Boroughs[boro]}");
             })
             .Where(x => x.Bin.Length == 7 && x.Bin.All(char.IsDigit))
-            .DistinctBy(x => x.Bin)
+            // A placeholder building number is shared by unrelated buildings, so those are told apart by lot and address.
+            .DistinctBy(x => NycPublicRecords.HasOwnBin(x.Bin) ? x.Bin : $"{x.Bbl}|{x.Address}")
             .ToList();
 
         // 3. open violations per building
-        var violationChunks = await Task.WhenAll(buildings.Chunk(ChunkSize).Select(chunk =>
+        var violationChunks = await Task.WhenAll(buildings.Where(x => NycPublicRecords.HasOwnBin(x.Bin)).Chunk(ChunkSize).Select(chunk =>
             NycPublicRecords.SoqlAsync("wvxf-dwi5",
                 ("$select", "bin, class, count(*) AS n"),
                 ("$where", $"violationstatus='Open' AND bin in ({string.Join(",", chunk.Select(x => $"'{x.Bin}'"))})"),
@@ -146,13 +182,35 @@ public static class LandlordRecords
                 g => g.Key,
                 g => (A: g.Where(r => NycPublicRecords.Str(r, "class") == "A").Sum(r => NycPublicRecords.Int(r, "n")),
                       B: g.Where(r => NycPublicRecords.Str(r, "class") == "B").Sum(r => NycPublicRecords.Int(r, "n")),
-                      C: g.Where(r => NycPublicRecords.Str(r, "class") == "C").Sum(r => NycPublicRecords.Int(r, "n"))));
+                      C: g.Where(r => NycPublicRecords.Str(r, "class") == "C").Sum(r => NycPublicRecords.Int(r, "n")),
+                      Orders: g.Where(r => NycPublicRecords.Str(r, "class") == "I").Sum(r => NycPublicRecords.Int(r, "n"))));
 
+        // Under a placeholder number, only the entries on that building's own tax lot are its.
+        var unnumbered = buildings.Where(x => !NycPublicRecords.HasOwnBin(x.Bin) && x.Bbl.Length == 10).ToList();
+        var lotChunks = await Task.WhenAll(unnumbered.Chunk(ChunkSize).Select(chunk =>
+            NycPublicRecords.SoqlAsync("wvxf-dwi5",
+                ("$select", "bbl, class, count(*) AS n"),
+                ("$where", $"violationstatus='Open' AND bin in ({string.Join(",", chunk.Select(x => $"'{x.Bin}'").Distinct())}) " +
+                           $"AND bbl in ({string.Join(",", chunk.Select(x => $"'{x.Bbl}'").Distinct())})"),
+                ("$group", "bbl, class"),
+                ("$limit", "50000"))));
+        var lotCounts = lotChunks.SelectMany(c => c)
+            .GroupBy(r => NycPublicRecords.Str(r, "bbl") ?? "")
+            .ToDictionary(
+                g => g.Key,
+                g => (A: g.Where(r => NycPublicRecords.Str(r, "class") == "A").Sum(r => NycPublicRecords.Int(r, "n")),
+                      B: g.Where(r => NycPublicRecords.Str(r, "class") == "B").Sum(r => NycPublicRecords.Int(r, "n")),
+                      C: g.Where(r => NycPublicRecords.Str(r, "class") == "C").Sum(r => NycPublicRecords.Int(r, "n")),
+                      Orders: g.Where(r => NycPublicRecords.Str(r, "class") == "I").Sum(r => NycPublicRecords.Int(r, "n"))));
+
+        // Two unnumbered addresses on one lot share that lot's count: give it to the first only, so totals don't double.
+        var counted = new HashSet<string>();
         var portfolio = buildings
             .Select(x =>
             {
-                var c = counts.GetValueOrDefault(x.Bin);
-                return new PortfolioBuilding(x.Address, x.Borough, x.Bin, x.Bbl, c.A, c.B, c.C);
+                var c = NycPublicRecords.HasOwnBin(x.Bin) ? counts.GetValueOrDefault(x.Bin)
+                    : counted.Add(x.Bbl) ? lotCounts.GetValueOrDefault(x.Bbl) : default;
+                return new PortfolioBuilding(x.Address, x.Borough, x.Bin, x.Bbl, c.A, c.B, c.C, c.Orders);
             })
             .OrderByDescending(b => b.OpenC)
             .ThenByDescending(b => b.OpenB)

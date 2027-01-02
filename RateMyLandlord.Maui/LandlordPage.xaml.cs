@@ -207,9 +207,8 @@ public partial class LandlordPage : ContentPage
                 ShowPortfolioLoading("Searching NYC landlord registrations…");
                 _suggestions = await LandlordRecords.FindRegisteredNamesAsync(_name);
 
-                // Auto-include registered names that are the same as this landlord's name (ignoring case/punctuation).
-                var key = LandlordRecords.NormalizeName(_name);
-                foreach (var s in _suggestions.Where(s => LandlordRecords.NormalizeName(s.Name) == key))
+                // Auto-include registered names that are the same as this landlord's name, however they're punctuated.
+                foreach (var s in _suggestions.Where(s => LandlordRecords.SameCompany(s.Name, _name)))
                     _selectedNames.Add(s.Name);
             }
 
@@ -269,7 +268,7 @@ public partial class LandlordPage : ContentPage
             StatTile($"{p.OpenB:N0}", "Open: hazardous", p.OpenB > 0 ? RatingUi.Okay : RatingUi.Good),
             StatTile(p.HazardousPerBuilding.ToString("0.0"), "Hazardous per building (avg)",
                 p.HazardousPerBuilding >= 5 ? RatingUi.Poor : p.HazardousPerBuilding >= 1 ? RatingUi.Okay : RatingUi.Good)
-        ]));
+        ], minTileWidth: 130));
 
         PortfolioContainer.Add(HealthBar(p));
 
@@ -317,7 +316,7 @@ public partial class LandlordPage : ContentPage
 
         var note = "Source: HPD Registrations & Violations via NYC Open Data. Names are matched exactly (ignoring case); " +
                    "registrations with typos are listed above as similar names you can add. Name counts are registrations; " +
-                   "a few have no building ID or share one, so the building total can be slightly lower.";
+                   "the building list leaves out those that ran out over a year ago, so its total can be lower.";
         if (p.Truncated)
             note = "Showing the first 1,000 buildings. " + note;
         PortfolioContainer.Add(RatingUi.Muted(note, 11));
@@ -365,7 +364,7 @@ public partial class LandlordPage : ContentPage
         {
             var include = new Button
             {
-                Text = $"💡  Same company? Add “{biggestUnselected.DisplayName}” ({biggestUnselected.Buildings:N0} buildings)",
+                Text = $"💡  Same company? Add “{biggestUnselected.DisplayName}” ({biggestUnselected.Buildings:N0} registrations)",
                 Style = RatingUi.Style("SecondaryButton"),
                 LineBreakMode = LineBreakMode.WordWrap,
                 HorizontalOptions = LayoutOptions.Start
@@ -435,7 +434,7 @@ public partial class LandlordPage : ContentPage
     {
         var info = new VerticalStackLayout { Spacing = 4, VerticalOptions = LayoutOptions.Center };
         info.Add(new Label { Text = b.Address, FontSize = 15, FontFamily = "OpenSansSemibold", LineBreakMode = LineBreakMode.TailTruncation });
-        info.Add(PropertyCards.ViolationPill(b.OpenA, b.OpenB, b.OpenC));
+        info.Add(PropertyCards.ViolationPill(b.OpenA, b.OpenB, b.OpenC, b.OpenOrders));
 
         var listed = PropertyStore.FindByAddress(b.Address);
         var summary = listed?.GetSummary();
@@ -466,7 +465,7 @@ public partial class LandlordPage : ContentPage
         .Themed(VisualElement.BackgroundColorProperty, "SurfaceLight", "SurfaceDark")
         .ThemedBrush(Border.StrokeProperty, "BorderLight", "BorderDark");
         var spoken = $"{b.Address}. " +
-                     (b.OpenTotal == 0 ? "No open HPD violations"
+                     (b.OpenTotal == 0 ? b.OpenOrders > 0 ? "A city order or notice is open" : "No open HPD violations"
                          : $"{b.OpenC} immediately hazardous, {b.OpenB} hazardous and {b.OpenA} minor violations open") +
                      (summary is { ReviewCount: > 0 } ? $". {RatingUi.Spoken(summary.OverallAverage, summary.ReviewCount)}" : "");
         return PropertyCards.MakeClickable(card, () =>
@@ -478,7 +477,8 @@ public partial class LandlordPage : ContentPage
 
     private static View SeverityDot(PortfolioBuilding b)
     {
-        var color = b.OpenC > 0 ? RatingUi.Poor : b.OpenB > 0 ? RatingUi.Okay : RatingUi.Good;
+        var color = b.OpenC > 0 ? RatingUi.Poor : b.OpenB > 0 ? RatingUi.Okay
+            : b.OpenOrders > 0 ? RatingUi.MutedText : RatingUi.Good;
         return new Border
         {
             WidthRequest = 12,

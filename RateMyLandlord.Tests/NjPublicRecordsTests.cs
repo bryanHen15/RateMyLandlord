@@ -40,6 +40,10 @@ public class NjPublicRecordsTests
         Assert.Equal(expected, AddressRegion.MayNameNewJerseyTown(address));
 
     [Fact]
+    public void An_apartment_building_listed_with_one_home_shows_no_count() =>
+        Assert.Null(NjPublicRecords.Summarize([new("4C", 1, 1920, null)], "1", "2")!.Homes);
+
+    [Fact]
     public void Matches_despite_abbreviations_units_and_case()
     {
         var match = NjPublicRecords.PickCandidate("115 bloomfield st apt 3, hoboken nj", Response(Candidate("115", "Bloomfield Street", "Hoboken", "07030")));
@@ -95,6 +99,30 @@ public class NjPublicRecordsTests
         Assert.False(facts!.HasDetails);
         Assert.Null(NjPublicRecords.Summarize([], "24", "56"));
     }
+
+    [Theory]
+    [InlineData("115 Bloomfield Street, Hoboken, NJ 07030", "115 Bloomfield")]
+    [InlineData("11-35 Bloomfield St, Hoboken, NJ 07030", "11-35 Bloomfield")]
+    [InlineData("20 Kennedy Boulevard East, Weehawken, NJ 07086", "20 Kennedy")]
+    [InlineData("12 Court Street, Newark, NJ 07102", "12 Court")]
+    [InlineData("100 Avenue C, Bayonne, NJ 07002", "100 Avenue C")]
+    [InlineData("10 Broadway, Bayonne, NJ 07002", "10 Broadway")]
+    [InlineData("1 Boulevard East, Weehawken, NJ 07086", "1 Boulevard East")]
+    public void State_search_gets_the_number_and_street_name(string address, string typed) =>
+        Assert.Equal(typed, NjPublicRecords.StateSearchStreet(new NjBuilding(address, address, true, 0, 0, null, null)));
+
+    [Theory]
+    [InlineData("HUDSON", "HOBOKEN CITY", "HOBOKEN CITY")]
+    [InlineData("HUDSON", "UNION CITY CITY", "UNION CITY (H)")]
+    [InlineData("HUNTERDON", "FRANKLIN TWP", "FRANKLIN TWP (H)")]
+    [InlineData("SOMERSET", "FRANKLIN TWP", "FRANKLIN TWP (S)")]
+    [InlineData("BERGEN", "WASHINGTON TWP", "WASHINGTON TWP (BE)")]
+    [InlineData("ESSEX", "MONTCLAIR TWP", "MONTCLAIR TOWN")]
+    [InlineData("BERGEN", "FAIRLAWN BORO", "FAIR LAWN BORO")]
+    [InlineData("HUDSON", "SOMEWHERE CITY CITY", "SOMEWHERE CITY")]
+    [InlineData(null, null, null)]
+    public void State_search_town_is_named_as_the_state_lists_it(string? county, string? parcelTown, string? shown) =>
+        Assert.Equal(shown, NjPublicRecords.StateSearchTown(new NjPropertyFacts(null, null, null, "1", "2", parcelTown, county)));
 
     [Fact]
     public void Share_text_includes_facts_but_not_the_placeholder_landlord()

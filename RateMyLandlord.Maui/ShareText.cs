@@ -33,17 +33,31 @@ public static class ShareText
         if (report is not null)
         {
             var v = report.Violations;
-            sb.AppendLine($"NYC records: {v.OpenC} immediately hazardous and {v.OpenB} hazardous HPD violations open, " +
-                          $"{Plural(report.Total311, "311 housing complaint")} in the last 12 months.");
+            var complaints = report.ComplaintsLoaded
+                ? $", {Plural(report.Total311, "311 housing complaint")} in the last 12 months"
+                : "";
+            var wholeLot = report.Scope == RecordScope.Lot && report.RedFlagsMayBeAnotherBuilding ? " on this tax lot" : "";
+            var violations = report.ViolationsLoaded
+                ? $"{v.OpenC} immediately hazardous and {v.OpenB} hazardous HPD violations open{wholeLot}"
+                : "HPD violations didn't load";
+            sb.AppendLine($"NYC records: {violations}{complaints}.");
             if (report.RedFlags is { } f)
             {
                 var flags = new List<string>();
-                if (f.HarassmentFinding) flags.Add("tenant harassment finding");
+                if (f.Vacates is { NotLifted: > 0 }) flags.Add("HPD vacate order with no lift date");
+                if (f.Buildings is { MostSerious: > 0 } dob)
+                    flags.Add($"{dob.MostSerious} Class 1 Buildings Department summons{(dob.MostSerious == 1 ? "" : "es")} not marked resolved");
+                if (f.HarassmentFinding)
+                    flags.Add("tenant harassment finding" +
+                              (f.HarassmentCaseOpened is { } opened ? $" (case opened {opened.Year})" : ""));
                 if (f.OpenLitigations > 0) flags.Add(Plural(f.OpenLitigations, "open housing court case"));
                 if (f.HasEvictions) flags.Add($"{Plural(f.Evictions3Years, "eviction")} in 3 years");
-                if (f.HasBedbugs) flags.Add("bedbugs reported");
+                if (f.HasBedbugs && f.BedbugFiledOn is { } filed && filed >= DateTime.Today.AddYears(-2))
+                    flags.Add($"bedbugs reported in the {filed.Year} filing");
+                if (f.Rodents is { RatFindings: > 0 }) flags.Add("rats found by city inspectors");
                 if (flags.Count > 0)
-                    sb.AppendLine("⚠️ " + string.Join(", ", flags) + ".");
+                    sb.AppendLine("⚠️ " + (report.RedFlagsMayBeAnotherBuilding ? "On this tax lot: " : "") +
+                                  string.Join(", ", flags) + ".");
             }
         }
 

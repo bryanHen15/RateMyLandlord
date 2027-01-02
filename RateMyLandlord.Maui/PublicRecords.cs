@@ -8,19 +8,24 @@ public record BuildingMatch(string Label, string Address, string Borough, string
 
 public record ViolationItem(string Class, DateTime? InspectionDate, string Description);
 
-public record ViolationSummary(int OpenA, int OpenB, int OpenC, int LastThreeYears, IReadOnlyList<ViolationItem> RecentOpen)
+/// <param name="LastThreeYears">Class A to C violations issued in the last 3 years.</param>
+/// <param name="OpenOrders">Open class I entries: city orders and notices, such as for an unregistered owner.</param>
+public record ViolationSummary(int OpenA, int OpenB, int OpenC, int LastThreeYears, IReadOnlyList<ViolationItem> RecentOpen,
+    int OpenOrders = 0)
 {
     public int OpenTotal => OpenA + OpenB + OpenC;
 }
 
-public record OpenViolationCounts(int A, int B, int C)
+/// <param name="Orders">Open class I entries: city orders and notices, including orders to vacate.</param>
+public record OpenViolationCounts(int A, int B, int C, int Orders = 0)
 {
     public int Total => A + B + C;
 }
 
 public record ComplaintCount(string Type, int Count);
 
-public record BuildingRegistration(string? Owner, string? ManagingAgent, bool HasIndividual = false)
+/// <param name="RanOut">When the registration ended, if it has: the names may be out of date.</param>
+public record BuildingRegistration(string? Owner, string? ManagingAgent, bool HasIndividual = false, DateTime? RanOut = null)
 {
     /// <summary>Best name to show as "the landlord": the management company if registered, else the owner.</summary>
     public string? DisplayLandlord => ManagingAgent ?? Owner ?? (HasIndividual ? PrivateIndividual : null);
@@ -49,7 +54,57 @@ public record PublicRecordReport(
     IReadOnlyList<ComplaintCount> Complaints311,
     int Total311,
     BuildingRegistration? Registration,
-    TenantRedFlags? RedFlags = null);
+    TenantRedFlags? RedFlags = null,
+    bool ComplaintsLoaded = true,
+    bool ViolationsLoaded = true,
+    bool DetailsLoaded = true)
+{
+    /// <summary>A source didn't answer, so the page says so and asks again next time.</summary>
+    public bool Incomplete => !ComplaintsLoaded || !ViolationsLoaded || !DetailsLoaded || RedFlags is { Incomplete: true };
+
+    /// <summary>
+    /// The court, vacate, bedbug and rat records are kept by tax lot, so on a lot with several buildings (or when
+    /// the number of buildings didn't load) they may be about a different one.
+    /// </summary>
+    public bool RedFlagsMayBeAnotherBuilding => BuildingsOnLot > 1 || !DetailsLoaded || RedFlags?.Buildings?.BuildingsNamed > 1;
+
+    /// <summary>
+    /// The most serious things on record, in a few words each, for the top of the page. Empty doesn't mean the
+    /// building is fine: it means none of these showed up in what loaded.
+    /// </summary>
+    public IReadOnlyList<string> Problems(DateTime? today = null)
+    {
+        var found = new List<string>();
+        var lot = RedFlagsMayBeAnotherBuilding ? " (on this tax lot)" : "";
+        if (RedFlags?.Vacates is { NotLifted: > 0 } order)
+            found.Add("An HPD vacate order with no lift date" + (order.Dated is { } dated ? $", from {dated.Year}" : "") + lot);
+        var violationLot = Scope == RecordScope.Lot ? lot : "";
+        if (Violations.OpenC > 0)
+            found.Add(Count(Violations.OpenC, "immediately hazardous violation") + " open" + violationLot);
+        if (Violations.OpenB > 0)
+            found.Add(Count(Violations.OpenB, "hazardous violation") + " open" + violationLot);
+        if (RedFlags is not { } f)
+            return found;
+        if (f.Buildings is { MostSerious: > 0 } dob)
+            found.Add(Count(dob.MostSerious, "Class 1 (immediately hazardous) Buildings Department summons", "es") +
+                      " not marked resolved" + lot);
+        if (f.HarassmentFinding)
+            found.Add("A tenant harassment finding" +
+                      (f.HarassmentCaseOpened is { } opened ? $", case opened {opened.Year}" : "") + lot);
+        if (f.OpenLitigations > 0)
+            found.Add(Count(f.OpenLitigations, "open housing court case") + lot);
+        if (f.Evictions3Years >= 3)
+            found.Add($"{f.Evictions3Years} evictions in 3 years" + lot);
+        // A bedbug filing covers one year, so only a recent one says something about now.
+        if (f.HasBedbugs && f.BedbugFiledOn is { } filed && filed >= (today ?? DateTime.Today).AddYears(-2))
+            found.Add($"Bedbugs reported in the owner's {filed.Year} filing" + lot);
+        if (f.Rodents is { RatFindings: > 0 })
+            found.Add("Rats found by city inspectors in the last 3 years" + lot);
+        return found;
+    }
+
+    private static string Count(int n, string what, string plural = "s") => $"{n:N0} {what}{(n == 1 ? "" : plural)}";
+}
 
 /// <summary>Court and health records renters ask about most: evictions, HPD lawsuits, harassment findings, bedbugs.</summary>
 public record TenantRedFlags(
@@ -60,12 +115,48 @@ public record TenantRedFlags(
     bool HarassmentFinding,
     int BedbugInfestedUnits,
     int? BedbugTotalUnits,
-    DateTime? BedbugFiledOn)
+    DateTime? BedbugFiledOn,
+    RodentSummary? Rodents = null,
+    VacateSummary? Vacates = null,
+    bool EvictionsLoaded = true,
+    bool LitigationLoaded = true,
+    bool BedbugsLoaded = true,
+    DateTime? HarassmentCaseOpened = null,
+    BuildingsSummary? Buildings = null)
 {
     public bool HasEvictions => Evictions3Years > 0;
     public bool HasBedbugs => BedbugInfestedUnits > 0;
-    public bool Any => HasEvictions || OpenLitigations > 0 || Litigations3Years > 0 || HarassmentFinding || HasBedbugs;
+
+    /// <summary>A source didn't answer, so its part is unknown rather than empty.</summary>
+    public bool Incomplete => !EvictionsLoaded || !LitigationLoaded || !BedbugsLoaded || Rodents is null || Vacates is null || Buildings is null;
+
+    public bool AnyLoaded => EvictionsLoaded || LitigationLoaded || BedbugsLoaded || Rodents is not null || Vacates is not null || Buildings is not null;
 }
+
+/// <summary>
+/// Department of Buildings summonses (construction, elevator, boiler and other safety rules) issued in the last
+/// 3 years that the city still marks active. "Active" means not resolved; it isn't a ruling, and many are still
+/// waiting for a hearing, so the app never calls them proven violations.
+/// </summary>
+/// <param name="MostSerious">Those in Class 1, which the city calls immediately hazardous.</param>
+public record BuildingsSummary(int Active, int MostSerious, DateTime? Latest, int BuildingsNamed = 0);
+
+/// <summary>Health Department rat inspections of the lot in the last 3 years.</summary>
+public record RodentSummary(int Inspections, int RatFindings, DateTime? LastRatFinding);
+
+/// <summary>
+/// HPD orders to vacate all or part of a building. About half of all orders in the city's data have no lift date,
+/// some from many years ago, so the app says what the record shows rather than that people are still barred.
+/// The Buildings Department issues vacate orders too; those aren't in this data.
+/// </summary>
+/// <param name="NotLifted">Orders with no lift date on record.</param>
+/// <param name="EntireBuilding">One of those covers a whole building.</param>
+/// <param name="Reason">The city's reason for the latest one (a whole-building one if there is any), e.g. "Fire Damage".</param>
+/// <param name="Dated">That order's date; null when the city's date is missing or clearly wrong.</param>
+/// <param name="Lifted3Years">Orders lifted in the last 3 years.</param>
+public record VacateSummary(int NotLifted, bool EntireBuilding, string? Reason, DateTime? Dated, int Lifted3Years);
+
+public record VacateRow(string? Type, string? Reason, DateTime? Effective, DateTime? Rescinded);
 
 /// <summary>One row of HPD's Housing Litigations dataset, reduced to what the summary needs.</summary>
 public record LitigationRow(string? Status, string? HarassmentFinding, DateTime? Opened);
@@ -77,7 +168,9 @@ public record LitigationRow(string? Status, string? HarassmentFinding, DateTime?
 ///   2. HPD Housing Maintenance Violations (NYC Open Data, wvxf-dwi5)
 ///   3. 311 Service Requests, HPD agency only (erm2-nwe9)
 ///   4. HPD Multiple Dwelling Registrations + Contacts (tesw-yqqr, feu5-w2e2) → owner / managing agent
-///   5. Red flags: marshal evictions (6z8x-wfk4), HPD housing litigations (59kj-x8nc), bedbug filings (wz6d-d3jb)
+///   5. Red flags: marshal evictions (6z8x-wfk4), HPD housing litigations (59kj-x8nc), bedbug filings (wz6d-d3jb),
+///      vacate orders (tb8q-a3ar), Health Department rat inspections (p937-wjvj),
+///      Department of Buildings summonses (6bgk-3dad; only counts, never the named respondent)
 /// No API keys needed. Unauthenticated Socrata requests are rate-limited; add an app token
 /// (X-App-Token header) once real traffic arrives.
 /// </summary>
@@ -107,7 +200,8 @@ public static class NycPublicRecords
 
     /// <summary>Full report for an address. Returns null if it isn't a recognizable NYC building. Results are cached per session.</summary>
     public static Task<PublicRecordReport?> GetReportAsync(string address, RecordScope scope = RecordScope.Lot) =>
-        CachedAsync(Cache, $"{scope}|{address}", () => LoadReportAsync(address, scope));
+        CachedAsync(Cache, $"{scope}|{address}", () => LoadReportAsync(address, scope),
+            report => report is not { Incomplete: true });
 
     /// <summary>
     /// Cheap per-building check used on search cards: geocode + one grouped count of open HPD
@@ -127,7 +221,7 @@ public static class NycPublicRecords
                     ("$where", $"bbl='{building.Bbl}' AND violationstatus='Open'"),
                     ("$group", "class"));
                 int Of(string cls) => rows.Where(r => Str(r, "class") == cls).Sum(r => Int(r, "n"));
-                return new OpenViolationCounts(Of("A"), Of("B"), Of("C"));
+                return new OpenViolationCounts(Of("A"), Of("B"), Of("C"), Of("I"));
             }
             finally
             {
@@ -138,13 +232,18 @@ public static class NycPublicRecords
     private static Task<BuildingMatch?> GeocodeCachedAsync(string address) =>
         CachedAsync(GeocodeCache, address, () => GeocodeAsync(address));
 
-    /// <summary>One in-flight/finished task per address; failed lookups are retried next time.</summary>
-    internal static Task<T> CachedAsync<T>(Dictionary<string, Task<T>> cache, string address, Func<Task<T>> load)
+    /// <summary>
+    /// One in-flight/finished task per address; failed lookups are retried next time, and so are finished ones
+    /// that <paramref name="keep"/> turns down.
+    /// </summary>
+    internal static Task<T> CachedAsync<T>(Dictionary<string, Task<T>> cache, string address, Func<Task<T>> load,
+        Func<T, bool>? keep = null)
     {
         var key = address.Trim().ToLowerInvariant();
         lock (cache)
         {
-            if (cache.TryGetValue(key, out var cached) && !cached.IsFaulted && !cached.IsCanceled)
+            if (cache.TryGetValue(key, out var cached) && !cached.IsFaulted && !cached.IsCanceled &&
+                (keep is null || !cached.IsCompleted || keep(cached.Result)))
                 return cached;
             var task = load();
             cache[key] = task;
@@ -157,34 +256,74 @@ public static class NycPublicRecords
         var building = await GeocodeCachedAsync(address);
         if (building is null)
             return null;
+        var detailsLoaded = true;
 
         // HPD violations can be filtered per building (BIN) or per tax lot (BBL).
         // 311 only records the BBL, so complaints are always lot-wide.
+        // Without its own building number there is nothing to filter "this building" by: the whole lot it is.
+        var hasBin = HasOwnBin(building.Bin);
+        if (!hasBin)
+            scope = RecordScope.Lot;
         var violationFilter = scope == RecordScope.Building ? $"bin='{building.Bin}'" : $"bbl='{building.Bbl}'";
 
         // Only the violation queries depend on scope; the rest is cached per lot/building so
         // switching scope doesn't re-run the slow 311 query.
-        var violations = GetViolationsAsync(violationFilter);
-        // These two are extras: if one fails, show the report without it and ask again next time.
-        var buildingsOnLot = OrElse(CachedAsync(LotCountCache, building.Bbl, () => CountBuildingsOnLotAsync(building.Bbl)), 1);
-        var complaints = CachedAsync(ComplaintsCache, building.Bbl, () => Get311Async(building.Bbl));
-        var registration = OrElse(CachedAsync(RegistrationCache, building.Bin, () => GetRegistrationAsync(building.Bin)), null);
-        var redFlags = CachedAsync(RedFlagsCache, building.Bbl, () => GetRedFlagsAsync(building.Bbl));
+        var violations = OrDefault(GetViolationsAsync(violationFilter));
+        // Extras: if one fails, show the report without it and ask again next time.
+        var buildingsOnLot = OrElse(CachedAsync(LotCountCache, building.Bbl, () => CountBuildingsOnLotAsync(building.Bbl)).WaitAsync(ExtraWait), 1,
+            () => detailsLoaded = false);
+        var complaints = ComplaintsOrNoneAsync(building.Bbl);
+        var ownerFilter = RegistrationFilter(building.Bin, building.Bbl);
+        var registration = OrElse(CachedAsync(RegistrationCache, ownerFilter, () => GetRegistrationAsync(ownerFilter, byLot: !hasBin))
+                .WaitAsync(ExtraWait), null,
+            () => detailsLoaded = false);
+        // A report with a source missing is shown, but asked for again next time.
+        var redFlags = CachedAsync(RedFlagsCache, building.Bbl, () => GetRedFlagsAsync(building.Bbl), f => f is not { Incomplete: true });
         await Task.WhenAll(violations, buildingsOnLot, complaints, registration, redFlags);
 
-        return new PublicRecordReport(building, scope, buildingsOnLot.Result, violations.Result,
-            complaints.Result.Top, complaints.Result.Total, registration.Result, redFlags.Result);
+        // With nothing at all to show, say so instead: most likely the device is offline.
+        if (violations.Result is null && !complaints.Result.Loaded && redFlags.Result is not { AnyLoaded: true })
+            throw new HttpRequestException("NYC Open Data didn't answer.");
+
+        return new PublicRecordReport(building, scope, buildingsOnLot.Result,
+            violations.Result ?? new ViolationSummary(0, 0, 0, 0, []),
+            complaints.Result.Top, complaints.Result.Total, registration.Result, redFlags.Result,
+            complaints.Result.Loaded, violations.Result is not null, detailsLoaded);
+    }
+
+    /// <summary>Violations matter most, so they get a little longer than the extras.</summary>
+    private static readonly TimeSpan ViolationWait = TimeSpan.FromSeconds(15);
+
+    private static async Task<T?> OrDefault<T>(Task<T> task) where T : class
+    {
+        try { return await task.WaitAsync(ViolationWait); }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException or TimeoutException) { return null; }
+    }
+
+    /// <summary>311 is a very large dataset and the likeliest to time out; the violations are still worth showing without it.</summary>
+    private static async Task<(IReadOnlyList<ComplaintCount> Top, int Total, bool Loaded)> ComplaintsOrNoneAsync(string bbl)
+    {
+        try
+        {
+            var (top, total) = await CachedAsync(ComplaintsCache, bbl, () => Get311Async(bbl)).WaitAsync(ViolationWait);
+            return (top, total, true);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException or TimeoutException)
+        {
+            return ([], 0, false);
+        }
     }
 
     /// <summary>The value, or the fallback when the request fails or times out.</summary>
-    internal static async Task<T> OrElse<T>(Task<T> task, T fallback)
+    internal static async Task<T> OrElse<T>(Task<T> task, T fallback, Action? failed = null)
     {
         try
         {
             return await task;
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException)
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException or TimeoutException)
         {
+            failed?.Invoke();
             return fallback;
         }
     }
@@ -196,6 +335,29 @@ public static class NycPublicRecords
             ("$select", "count(distinct bin) AS b"),
             ("$where", $"bbl='{bbl}'"));
         return Math.Max(1, rows.Sum(r => Int(r, "b")));
+    }
+
+    /// <summary>
+    /// The city's geocoder gives "1000000" to "5000000" (the borough and zeros) when it has no number for a
+    /// building. Unrelated buildings share those, so nothing may be looked up by them.
+    /// </summary>
+    public static bool HasOwnBin(string bin) => !bin.EndsWith("000000", StringComparison.Ordinal);
+
+    /// <summary>Which HPD registration is this building's: by its own number, else by its tax lot.</summary>
+    public static string RegistrationFilter(string bin, string bbl) => HasOwnBin(bin)
+        ? $"bin='{bin}'"
+        : string.Create(CultureInfo.InvariantCulture,
+            $"boroid='{bbl[..1]}' AND block='{int.Parse(bbl.AsSpan(1, 5), CultureInfo.InvariantCulture)}' AND lot='{int.Parse(bbl.AsSpan(6), CultureInfo.InvariantCulture)}'");
+
+    /// <summary>
+    /// The landlord to list a newly found building under. A registration that ran out over a year ago names
+    /// nobody now, and "not registered" is only said when the city was asked about this very building and had nothing.
+    /// </summary>
+    public static string LandlordFor(PublicRecordReport report, DateTime today)
+    {
+        if (report.Registration is { } reg)
+            return !(reg.RanOut < today.AddYears(-1)) && reg.DisplayLandlord is { } name ? name : NjPublicRecords.UnknownLandlord;
+        return report.DetailsLoaded && HasOwnBin(report.Building.Bin) ? "Landlord not registered" : NjPublicRecords.UnknownLandlord;
     }
 
     // ---------- 1. Geocoding ----------
@@ -440,7 +602,7 @@ public static class NycPublicRecords
             ("$group", "class"));
         var recentCountTask = SoqlAsync("wvxf-dwi5",
             ("$select", "count(*) AS n"),
-            ("$where", $"{filter} AND inspectiondate>='{since}'"));
+            ("$where", $"{filter} AND inspectiondate>='{since}' AND class in ('A','B','C')"));
         var recentOpenTask = SoqlAsync("wvxf-dwi5",
             ("$select", "class, inspectiondate, novdescription"),
             ("$where", $"{filter} AND violationstatus='Open'"),
@@ -457,21 +619,39 @@ public static class NycPublicRecords
             CleanViolationText(Str(r, "novdescription") ?? ""))).ToList();
 
         return new ViolationSummary(OpenOf("A"), OpenOf("B"), OpenOf("C"),
-            recentCountTask.Result.Sum(r => Int(r, "n")), recent);
+            recentCountTask.Result.Sum(r => Int(r, "n")), recent, OpenOf("I"));
     }
 
     /// <summary>"§ 27-2005 ADM CODE: REPAIR THE BROKEN..." → "Repair the broken..."</summary>
     public static string CleanViolationText(string text)
     {
         var t = text.Trim();
-        var colon = t.IndexOf(':');
-        if (t.StartsWith('§') && colon is > 0 and < 160)
-            t = t[(colon + 1)..];
-        else
-            t = Regex.Replace(t, @"^§[\d\s,.\-§()A-Z]*?(ADM CODE|HMC|MDL|RCNY)\s*", "");
-        t = Regex.Replace(t.Trim(), @"\s+", " ").ToLowerInvariant();
+        // Some entries cite several sections one after another ("§ 27-2045 HMC, § 12-01 RCNY …"): take off each.
+        for (var before = ""; t != before;)
+        {
+            before = t;
+            t = LeadingCitation.Replace(t.TrimStart(',', ';', ' '), "").Trim();
+        }
+        t = Regex.Replace(t, @"\s+", " ").ToLowerInvariant();
         return t.Length == 0 ? text : char.ToUpperInvariant(t[0]) + t[1..];
     }
+
+    private const string Section = @"\d+(?:[-.]\d+)*(?:\s*\(\s*[0-9A-Z]{1,3}\s*\))*";
+
+    private const string Law = @"(?:(?:(?:ADM(?:IN)?\.?\s*CODE|HMC|MDL|RCNY|MULTIPLE DWELLING LAW)\b)|M[./]?\s?D\.?\s?LAW)";
+
+    /// <summary>Section numbers, the law's name however it's abbreviated, and "and department rules" at the start.</summary>
+    private static readonly Regex LeadingCitation = new(
+        // "§ 27-…", "SECTION 27-…", "§ HMC", or a bare "27-2142(A) HMC"; any of them after a list letter "(B)".
+        // The letter may also come straight before the law's name ("( C) MDL AND 28 RCNY").
+        $@"^(?:(?:(?:\d{{3}}\s*)?\(\s*[A-Z]\s*\)\s*)?(?:§+|SECTIONS?(?=\s*\d)|(?=\d\d-\d{{3,4}}\S*\s*{Law}))" +
+        $@"|(?:\d{{3}}\s*)?\(\s*[A-Z]\s*\)\s*(?={Law}))" +
+        $@"(?:\s*{Section}(?:\s*(?:,|&|AND\b)\s*§?\s*{Section}|\s*;\s*\([0-9A-Z]{{1,3}}\))*)?" +
+        @"(?:\s*,?\s*SUBD\.?\s*\d+)?" +
+        $@"(?:\s*,?\s*{Law}(?:\s*(?:,|&|;|AND\b)\s*§?\s*{Section}\s*,?\s*{Law}(?:\s*§\s*{Section})?)*)?" +
+        @"(?:\s*(?:AND|&)\s*DEP(?:ARTMEN)?T\.?\s*RULES\s*(?:AND|&)\s*REG(?:ULATION)?S?\b)?" +
+        @"[\s.,:;\-]*",
+        RegexOptions.IgnoreCase);
 
     // ---------- 3. 311 ----------
 
@@ -485,25 +665,52 @@ public static class NycPublicRecords
             ("$order", "n DESC"),
             ("$limit", "50"));
 
-        var all = rows.Select(r => new ComplaintCount(ToSentence(Str(r, "complaint_type") ?? "Other"), Int(r, "n"))).ToList();
+        var all = MergeComplaints(rows.Select(r => (Str(r, "complaint_type"), Int(r, "n"))));
         return (all.Take(5).ToList(), all.Sum(c => c.Count));
     }
 
+    /// <summary>
+    /// One entry per kind of complaint, most common first. The city writes the same kind both as
+    /// "HEAT/HOT WATER" and "Heat/Hot Water", which the query counts separately.
+    /// </summary>
+    public static IReadOnlyList<ComplaintCount> MergeComplaints(IEnumerable<(string? Type, int Count)> rows) =>
+        rows.GroupBy(r => ToSentence(r.Type ?? "Other"))
+            .Select(g => new ComplaintCount(g.Key, g.Sum(r => r.Count)))
+            .OrderByDescending(c => c.Count)
+            .ThenBy(c => c.Type, StringComparer.Ordinal)
+            .ToList();
+
     // ---------- 4. Registration (owner / managing agent) ----------
 
-    private static async Task<BuildingRegistration?> GetRegistrationAsync(string bin)
+    private static async Task<BuildingRegistration?> GetRegistrationAsync(string filter, bool byLot)
     {
         var regs = await SoqlAsync("tesw-yqqr",
-            ("$where", $"bin='{bin}'"),
+            ("$where", filter),
             ("$order", "lastregistrationdate DESC"),
-            ("$limit", "1"));
+            ("$limit", "20"));
+        // A lot can hold several registered buildings; then nobody can say which owner is this one's.
+        if (byLot && regs.Select(r => Str(r, "buildingid")).Distinct().Count() > 1)
+            return null;
         var regId = regs.Select(r => Str(r, "registrationid")).FirstOrDefault();
         if (regId is null || !regId.All(char.IsDigit))
             return null;
 
         var contacts = await SoqlAsync("feu5-w2e2", ("$where", $"registrationid={regId}"));
 
-        return SummarizeContacts(contacts);
+        var ends = regs.Count > 0 ? Date(regs[0], "registrationenddate") : null;
+        return SummarizeContacts(contacts) is { } summary
+            ? summary with { RanOut = ends < DateTime.Today ? ends : null }
+            : null;
+    }
+
+    private static readonly HashSet<string> FillerNames = new(StringComparer.Ordinal)
+        { "NA", "NONE", "NOTAPPLICABLE", "OWNER", "SELF", "SELFMANAGED", "SELFMANAGEMENT", "SAMEASOWNER", "INDIVIDUAL", "OTHER", "NO", "LLC" };
+
+    /// <summary>Registrations fill a company box they have nothing for with "N/A", "Self", a dash and the like.</summary>
+    public static bool IsFillerName(string? name)
+    {
+        var letters = new string((name ?? "").ToUpperInvariant().Where(char.IsLetterOrDigit).ToArray());
+        return letters.Length == 0 || letters.All(char.IsDigit) || FillerNames.Contains(letters);
     }
 
     /// <summary>
@@ -520,6 +727,8 @@ public static class NycPublicRecords
                 foreach (var c in contacts.Where(x => Str(x, "type") == type))
                 {
                     var company = Str(c, "corporationname");
+                    if (IsFillerName(company))
+                        company = null;
                     if (type is "CorporateOwner" or "Agent" && !string.IsNullOrWhiteSpace(company))
                         return ToTitle(company);
                     if (!string.IsNullOrWhiteSpace($"{company}{Str(c, "firstname")}{Str(c, "lastname")}"))
@@ -533,46 +742,131 @@ public static class NycPublicRecords
         return owner is null && agent is null && !individual ? null : new BuildingRegistration(owner, agent, individual);
     }
 
-    // ---------- 5. Red flags: evictions, litigation, bedbugs ----------
+    // ---------- 5. Red flags: evictions, litigation, bedbugs, vacate orders, rats ----------
 
-    /// <summary>Lot-wide red flags. Each source is optional: a failed query just leaves that part empty.</summary>
+    /// <summary>Lot-wide red flags. Each source is optional: a failed query is marked unknown, never shown as "none".</summary>
     private static async Task<TenantRedFlags?> GetRedFlagsAsync(string bbl)
     {
         var since = DateTime.Today.AddYears(-3).ToString("yyyy-MM-dd'T'00:00:00", CultureInfo.InvariantCulture);
 
-        var evictionsTask = OrEmpty(SoqlAsync("6z8x-wfk4",
+        var evictionsTask = OrNull(SoqlAsync("6z8x-wfk4",
             ("$select", "count(*) AS n, max(executed_date) AS last"),
             ("$where", $"bbl='{bbl}' AND executed_date>='{since}' AND " +
-                       "(residential_commercial_ind IS NULL OR upper(residential_commercial_ind)!='COMMERCIAL')")));
-        var litigationTask = OrEmpty(SoqlAsync("59kj-x8nc",
+                       // Marshals write "Commercial" or just "C".
+                       "(residential_commercial_ind IS NULL OR upper(residential_commercial_ind) NOT IN ('COMMERCIAL','C'))")));
+        var litigationTask = OrNull(SoqlAsync("59kj-x8nc",
             ("$select", "casestatus, findingofharassment, caseopendate"),
-            ("$where", $"bbl='{bbl}'"),
+            // CONH rows are owners applying for a "no harassment" certificate, not cases in court.
+            ("$where", $"bbl='{bbl}' AND (casetype IS NULL OR casetype!='CONH')"),
             ("$order", "caseopendate DESC"),
             ("$limit", "500")));
-        var bedbugTask = OrEmpty(SoqlAsync("wz6d-d3jb",
-            ("$select", "filing_date, infested_dwelling_unit_count, of_dwelling_units"),
+        var bedbugTask = OrNull(SoqlAsync("wz6d-d3jb",
+            ("$select", "building_id, filing_date, infested_dwelling_unit_count, of_dwelling_units"),
             ("$where", $"bbl='{bbl}'"),
             ("$order", "filing_date DESC"),
-            ("$limit", "20")));
-        await Task.WhenAll(evictionsTask, litigationTask, bedbugTask);
+            ("$limit", "2000")));
+        var vacateTask = OrNull(SoqlAsync("tb8q-a3ar",
+            ("$select", "vacate_type, primary_vacate_reason, vacate_effective_date, actual_rescind_date"),
+            ("$where", $"bbl='{bbl}'"),
+            ("$order", "vacate_effective_date DESC"),
+            ("$limit", "200")));
+        // First visits and follow-ups only: the other rows record baiting and cleanup work.
+        var rodentTask = OrNull(SoqlAsync("p937-wjvj",
+            ("$select", "result, count(*) AS n, max(inspection_date) AS last"),
+            ("$where", $"bbl='{bbl}' AND inspection_date>='{since}' AND inspection_type in ('Initial','Compliance')"),
+            ("$group", "result")));
+        // This dataset has no BBL column: borough, block and lot are separate, zero-padded text, and so is the date.
+        var dobSince = DateTime.Today.AddYears(-3).ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        var buildingsTask = OrNull(SoqlAsync("6bgk-3dad",
+            ("$select", "severity, bin, count(*) AS n, max(issue_date) AS last"),
+            // Most lot numbers here have 4 digits like the BBL's, but some rows have 5.
+            ("$where", $"boro='{bbl[..1]}' AND block='{bbl.Substring(1, 5)}' AND lot in ('{bbl[6..]}','0{bbl[6..]}') AND " +
+                       $"ecb_violation_status='ACTIVE' AND issue_date>='{dobSince}' AND " +
+                       "(violation_type IS NULL OR violation_type!='Signs')"),
+            ("$group", "severity, bin")));
+        await Task.WhenAll(evictionsTask, litigationTask, bedbugTask, vacateTask, rodentTask, buildingsTask);
 
-        var ev = evictionsTask.Result.FirstOrDefault();
-        var litigation = SummarizeLitigations(litigationTask.Result.Select(r => new LitigationRow(
-            Str(r, "casestatus"), Str(r, "findingofharassment"), Date(r, "caseopendate"))), DateTime.Today);
-        var bedbugs = LatestBedbugFiling(bedbugTask.Result.Select(r => (
-            Date(r, "filing_date"), Int(r, "infested_dwelling_unit_count"), Int(r, "of_dwelling_units"))));
+        var ev = evictionsTask.Result?.FirstOrDefault() ?? default;
+        var cases = (litigationTask.Result ?? []).Select(r => new LitigationRow(
+            Str(r, "casestatus"), Str(r, "findingofharassment"), Date(r, "caseopendate"))).ToList();
+        var litigation = SummarizeLitigations(cases, DateTime.Today);
+        var bedbugs = LatestBedbugFiling((bedbugTask.Result ?? []).Select(r => (
+            Str(r, "building_id"), Date(r, "filing_date"), Int(r, "infested_dwelling_unit_count"), Int(r, "of_dwelling_units"))));
+        var vacates = vacateTask.Result is { } orders
+            ? SummarizeVacates(orders.Select(r => new VacateRow(Str(r, "vacate_type"), Str(r, "primary_vacate_reason"),
+                Date(r, "vacate_effective_date"), Date(r, "actual_rescind_date"))), DateTime.Today)
+            : null;
+        var rodents = rodentTask.Result is { } inspections
+            ? SummarizeRodents(inspections.Select(r => (Str(r, "result"), Int(r, "n"), Date(r, "last"))))
+            : null;
 
         return new TenantRedFlags(
             Int(ev, "n"), Date(ev, "last"),
             litigation.Open, litigation.Recent, litigation.Harassment,
-            bedbugs.Infested, bedbugs.Units, bedbugs.FiledOn);
+            bedbugs.Infested, bedbugs.Units, bedbugs.FiledOn,
+            rodents, vacates,
+            evictionsTask.Result is not null, litigationTask.Result is not null, bedbugTask.Result is not null,
+            LatestHarassmentCase(cases),
+            buildingsTask.Result is { } summonses
+                ? SummarizeBuildings(summonses.Select(r => (Str(r, "severity"), Int(r, "n"), Str(r, "last"), Str(r, "bin"))))
+                : null);
     }
 
-    private static async Task<List<JsonElement>> OrEmpty(Task<List<JsonElement>> query)
+    /// <summary>How long an extra record source gets before the page goes ahead without it.</summary>
+    private static readonly TimeSpan ExtraWait = TimeSpan.FromSeconds(12);
+
+    private static async Task<List<JsonElement>?> OrNull(Task<List<JsonElement>> query)
     {
-        try { return await query; }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException) { return []; }
+        try { return await query.WaitAsync(ExtraWait); }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException or TimeoutException) { return null; }
     }
+
+    /// <summary>
+    /// The city's data has a few impossible dates (years ahead), so a date more than two months away is left out.
+    /// An order dated a few days ahead is real enough to show with its date.
+    /// </summary>
+    public static VacateSummary SummarizeVacates(IEnumerable<VacateRow> rows, DateTime today)
+    {
+        var list = rows.ToList();
+        var open = list.Where(r => r.Rescinded is null).ToList();
+        var whole = open.Where(r => r.Type?.StartsWith("Entire", StringComparison.OrdinalIgnoreCase) == true).ToList();
+        DateTime? Dated(VacateRow r) => r.Effective <= today.AddDays(60) ? r.Effective : null;
+        var latest = (whole.Count > 0 ? whole : open).OrderByDescending(Dated).FirstOrDefault();
+        return new VacateSummary(
+            open.Count,
+            whole.Count > 0,
+            string.IsNullOrWhiteSpace(latest?.Reason) ? null : latest.Reason.Trim(),
+            latest is null ? null : Dated(latest),
+            list.Count(r => r.Rescinded >= today.AddYears(-3)));
+    }
+
+    public static BuildingsSummary SummarizeBuildings(
+        IEnumerable<(string? Severity, int Count, string? Latest, string? Bin)> rows)
+    {
+        var list = rows.ToList();
+        var latest = list.Max(r => r.Latest);
+        return new BuildingsSummary(
+            list.Sum(r => r.Count),
+            list.Where(r => r.Severity?.Trim() == "CLASS - 1").Sum(r => r.Count),
+            DateTime.TryParseExact(latest, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : null,
+            list.Select(r => r.Bin).Where(b => b is not null && HasOwnBin(b)).Distinct().Count());
+    }
+
+    /// <summary>"Failed for Rat Activity" (with or without other reasons) is a rat finding; other failures aren't.</summary>
+    public static RodentSummary SummarizeRodents(IEnumerable<(string? Result, int Count, DateTime? Last)> rows)
+    {
+        var list = rows.ToList();
+        var rats = list.Where(r => r.Result?.Contains("Rat Activity", StringComparison.OrdinalIgnoreCase) == true).ToList();
+        return new RodentSummary(list.Sum(r => r.Count), rats.Sum(r => r.Count), rats.Max(r => r.Last));
+    }
+
+    private static bool FoundHarassment(LitigationRow r) =>
+        !string.IsNullOrWhiteSpace(r.HarassmentFinding) &&
+        !r.HarassmentFinding.Trim().StartsWith("No", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>When the latest case with a harassment finding was opened.</summary>
+    public static DateTime? LatestHarassmentCase(IEnumerable<LitigationRow> rows) =>
+        rows.Where(FoundHarassment).Max(r => r.Opened);
 
     /// <summary>Open cases, cases opened in the last 3 years, and whether HPD ever won a harassment finding.</summary>
     public static (int Open, int Recent, bool Harassment) SummarizeLitigations(IEnumerable<LitigationRow> rows, DateTime today)
@@ -580,26 +874,32 @@ public static class NycPublicRecords
         var list = rows.ToList();
         var cutoff = today.AddYears(-3);
         return (
-            list.Count(r => string.Equals(r.Status?.Trim(), "OPEN", StringComparison.OrdinalIgnoreCase)),
+            // The city marks an unfinished case "PENDING".
+            list.Count(r => string.Equals(r.Status?.Trim(), "PENDING", StringComparison.OrdinalIgnoreCase)),
             list.Count(r => r.Opened >= cutoff),
             // HPD records "No Harassment" or how the harassment finding was reached ("After Trial", "After Inquest").
-            list.Any(r => !string.IsNullOrWhiteSpace(r.HarassmentFinding) &&
-                          !r.HarassmentFinding.Trim().StartsWith("No", StringComparison.OrdinalIgnoreCase)));
+            list.Any(FoundHarassment));
     }
 
     /// <summary>
-    /// Buildings file one bedbug report a year; a lot with several buildings files several on the same date.
-    /// Adds up the most recent filing date's rows.
+    /// Each building files its own bedbug report once a year, not all on the same day, and some file the same one
+    /// twice. Adds up each building's latest filing, leaving out buildings that haven't filed for over 18 months
+    /// before the lot's newest. The date is the newest filing that reports bedbugs, else the newest of all.
     /// </summary>
-    public static (int Infested, int? Units, DateTime? FiledOn) LatestBedbugFiling(IEnumerable<(DateTime? FiledOn, int Infested, int Units)> rows)
+    public static (int Infested, int? Units, DateTime? FiledOn) LatestBedbugFiling(
+        IEnumerable<(string? Building, DateTime? FiledOn, int Infested, int Units)> rows)
     {
-        var dated = rows.Where(r => r.FiledOn is not null).ToList();
-        if (dated.Count == 0)
+        var latest = rows.Where(r => r.FiledOn is not null)
+            .GroupBy(r => r.Building)
+            .Select(g => g.OrderByDescending(r => r.FiledOn!.Value.Date).ThenByDescending(r => r.Infested).First())
+            .ToList();
+        if (latest.Count == 0)
             return (0, null, null);
-        var latest = dated.Max(r => r.FiledOn!.Value).Date;
-        var sameDay = dated.Where(r => r.FiledOn!.Value.Date == latest).ToList();
-        var units = sameDay.Sum(r => r.Units);
-        return (sameDay.Sum(r => r.Infested), units > 0 ? units : null, latest);
+        var newest = latest.Max(r => r.FiledOn!.Value);
+        var current = latest.Where(r => r.FiledOn >= newest.AddMonths(-18)).ToList();
+        var units = current.Sum(r => r.Units);
+        var reported = current.Where(r => r.Infested > 0).Max(r => r.FiledOn) ?? newest;
+        return (current.Sum(r => r.Infested), units > 0 ? units : null, reported.Date);
     }
 
     // ---------- helpers ----------
@@ -613,11 +913,21 @@ public static class NycPublicRecords
 
     internal static async Task<JsonDocument> GetJsonAsync(string url)
     {
-        using var response = await Http.GetAsync(url);
+        var first = await Http.GetAsync(url);
+        // The city's data service answers "busy" now and then; a second try a moment later usually works.
+        if (IsBusy(first.StatusCode))
+        {
+            first.Dispose();
+            await Task.Delay(700);
+            first = await Http.GetAsync(url);
+        }
+        using var response = first;
         response.EnsureSuccessStatusCode();
         await using var stream = await response.Content.ReadAsStreamAsync();
         return await JsonDocument.ParseAsync(stream);
     }
+
+    public static bool IsBusy(System.Net.HttpStatusCode status) => (int)status is 429 or 502 or 503 or 504;
 
     internal static string? Str(JsonElement e, string name) =>
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) ? v.ToString() : null;

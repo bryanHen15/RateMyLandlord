@@ -6,12 +6,14 @@ A .NET MAUI app where renters rate landlords and buildings, backed by live NYC p
 
 - **Search & browse** properties, sorted by rating, review count or address. Cards show a live warning for open HPD violations.
 - **Property pages**: tenant rating breakdown (maintenance, communication, habitability, lease fairness), reviews, and an **NYC public records** card:
-  - open HPD violations by class (A non-hazardous, B hazardous, C immediately hazardous)
+  - a "Problems on record" list first, so the serious items aren't buried
+  - open HPD violations by class (A non-hazardous, B hazardous, C immediately hazardous), and open city orders
   - 311 housing complaints from the last 12 months
   - latest open violations and the HPD-registered company or managing agent (private people's names are never shown)
-  - **court, eviction and bedbug records**: marshal evictions (3 years), open HPD housing court cases, tenant harassment findings, and bedbugs from the owner's latest annual filing
+  - **court, safety and pest records**: HPD vacate orders, Buildings Department summonses not marked resolved, marshal evictions (3 years), open housing court cases, tenant harassment findings, bedbugs from each building's latest annual filing, and rat inspections
+  - **"Before you sign"**: official tenant information with links, for New York City and New Jersey
   - "whole lot" vs "just this building" for tax lots with several buildings
-- **New Jersey addresses**: statewide address matching, with property type, year built and number of homes where the state has them. Typing a street without a town offers matching NJ addresses. The state removes owner names from this data, so the renter enters the landlord when writing a review, and there is no violations data.
+- **New Jersey addresses**: statewide address matching, with property type, year built and number of homes where the state has them. Typing a street without a town offers matching NJ addresses. The state removes owner names from this data, so the renter enters the landlord when writing a review. Violations aren't shown; each building links to the state's housing inspection search.
 - **Landlord pages**: combined tenant ratings across a company's properties plus its NYC portfolio from HPD registrations (buildings, open violations, portfolio health, borough filter).
 - **Reviews**: star ratings, current/former tenant, "would you rent here again?", quick tags ("Pests", "Deposit returned"…), pros and cons. Property pages show the "would rent again" share and the most-mentioned tags. Reviews can be edited or deleted.
 - **Review rules** are accepted before the first post. Email addresses, phone numbers, links, apartment numbers and threats are refused, by the app and again by the server.
@@ -39,6 +41,9 @@ All free, no API keys:
 | NYC Open Data `6z8x-wfk4` | Marshal evictions |
 | NYC Open Data `59kj-x8nc` | HPD housing litigations (incl. harassment findings) |
 | NYC Open Data `wz6d-d3jb` | Bedbug annual filings |
+| NYC Open Data `tb8q-a3ar` | HPD vacate orders |
+| NYC Open Data `p937-wjvj` | Health Department rat inspections |
+| NYC Open Data `6bgk-3dad` | Department of Buildings summonses (counts only; respondents' names aren't fetched) |
 | [NJ_Geocode](https://www.nj.gov/njgin/edata/geocoding) | New Jersey address → location, tax block and lot |
 | [NJ Parcels + MOD-IV](https://nj.gov/njgin/edata/parcels/) | New Jersey property type, year built, homes (no owner names) |
 
