@@ -23,7 +23,8 @@ public record OpenViolationCounts(int A, int B, int C)
 
 public record ComplaintCount(string Type, int Count);
 
-public record BuildingRegistration(string? Owner, string? ManagingAgent, bool HasIndividual = false)
+/// <param name="RanOut">When the registration ended, if it has: the names may be out of date.</param>
+public record BuildingRegistration(string? Owner, string? ManagingAgent, bool HasIndividual = false, DateTime? RanOut = null)
 {
     /// <summary>Best name to show as "the landlord": the management company if registered, else the owner.</summary>
     public string? DisplayLandlord => ManagingAgent ?? Owner ?? (HasIndividual ? PrivateIndividual : null);
@@ -64,7 +65,7 @@ public record PublicRecordReport(
     /// The court, vacate, bedbug and rat records are kept by tax lot, so on a lot with several buildings (or when
     /// the number of buildings didn't load) they may be about a different one.
     /// </summary>
-    public bool RedFlagsMayBeAnotherBuilding => BuildingsOnLot > 1 || !DetailsLoaded;
+    public bool RedFlagsMayBeAnotherBuilding => BuildingsOnLot > 1 || !DetailsLoaded || RedFlags?.Buildings?.BuildingsNamed > 1;
 
     /// <summary>
     /// The most serious things on record, in a few words each, for the top of the page. Empty doesn't mean the
@@ -137,7 +138,7 @@ public record TenantRedFlags(
 /// waiting for a hearing, so the app never calls them proven violations.
 /// </summary>
 /// <param name="MostSerious">Those in Class 1, which the city calls immediately hazardous.</param>
-public record BuildingsSummary(int Active, int MostSerious, DateTime? Latest);
+public record BuildingsSummary(int Active, int MostSerious, DateTime? Latest, int BuildingsNamed = 0);
 
 /// <summary>Health Department rat inspections of the lot in the last 3 years.</summary>
 public record RodentSummary(int Inspections, int RatFindings, DateTime? LastRatFinding);
@@ -258,6 +259,10 @@ public static class NycPublicRecords
 
         // HPD violations can be filtered per building (BIN) or per tax lot (BBL).
         // 311 only records the BBL, so complaints are always lot-wide.
+        // Without its own building number there is nothing to filter "this building" by: the whole lot it is.
+        var hasBin = HasOwnBin(building.Bin);
+        if (!hasBin)
+            scope = RecordScope.Lot;
         var violationFilter = scope == RecordScope.Building ? $"bin='{building.Bin}'" : $"bbl='{building.Bbl}'";
 
         // Only the violation queries depend on scope; the rest is cached per lot/building so
@@ -267,7 +272,8 @@ public static class NycPublicRecords
         var buildingsOnLot = OrElse(CachedAsync(LotCountCache, building.Bbl, () => CountBuildingsOnLotAsync(building.Bbl)).WaitAsync(ExtraWait), 1,
             () => detailsLoaded = false);
         var complaints = ComplaintsOrNoneAsync(building.Bbl);
-        var registration = OrElse(CachedAsync(RegistrationCache, building.Bin, () => GetRegistrationAsync(building.Bin)).WaitAsync(ExtraWait), null,
+        var ownerFilter = RegistrationFilter(building.Bin, building.Bbl);
+        var registration = OrElse(CachedAsync(RegistrationCache, ownerFilter, () => GetRegistrationAsync(ownerFilter)).WaitAsync(ExtraWait), null,
             () => detailsLoaded = false);
         // A report with a source missing is shown, but asked for again next time.
         var redFlags = CachedAsync(RedFlagsCache, building.Bbl, () => GetRedFlagsAsync(building.Bbl), f => f is not { Incomplete: true });
@@ -328,6 +334,18 @@ public static class NycPublicRecords
             ("$where", $"bbl='{bbl}'"));
         return Math.Max(1, rows.Sum(r => Int(r, "b")));
     }
+
+    /// <summary>
+    /// The city's geocoder gives "1000000" to "5000000" (the borough and zeros) when it has no number for a
+    /// building. Unrelated buildings share those, so nothing may be looked up by them.
+    /// </summary>
+    public static bool HasOwnBin(string bin) => !bin.EndsWith("000000", StringComparison.Ordinal);
+
+    /// <summary>Which HPD registration is this building's: by its own number, else by its tax lot.</summary>
+    public static string RegistrationFilter(string bin, string bbl) => HasOwnBin(bin)
+        ? $"bin='{bin}'"
+        : string.Create(CultureInfo.InvariantCulture,
+            $"boroid='{bbl[..1]}' AND block='{int.Parse(bbl.AsSpan(1, 5), CultureInfo.InvariantCulture)}' AND lot='{int.Parse(bbl.AsSpan(6), CultureInfo.InvariantCulture)}'");
 
     // ---------- 1. Geocoding ----------
 
@@ -633,10 +651,10 @@ public static class NycPublicRecords
 
     // ---------- 4. Registration (owner / managing agent) ----------
 
-    private static async Task<BuildingRegistration?> GetRegistrationAsync(string bin)
+    private static async Task<BuildingRegistration?> GetRegistrationAsync(string filter)
     {
         var regs = await SoqlAsync("tesw-yqqr",
-            ("$where", $"bin='{bin}'"),
+            ("$where", filter),
             ("$order", "lastregistrationdate DESC"),
             ("$limit", "1"));
         var regId = regs.Select(r => Str(r, "registrationid")).FirstOrDefault();
@@ -645,7 +663,10 @@ public static class NycPublicRecords
 
         var contacts = await SoqlAsync("feu5-w2e2", ("$where", $"registrationid={regId}"));
 
-        return SummarizeContacts(contacts);
+        var ends = regs.Select(r => Date(r, "registrationenddate")).FirstOrDefault();
+        return SummarizeContacts(contacts) is { } summary
+            ? summary with { RanOut = ends < DateTime.Today ? ends : null }
+            : null;
     }
 
     /// <summary>
@@ -694,10 +715,10 @@ public static class NycPublicRecords
             ("$order", "caseopendate DESC"),
             ("$limit", "500")));
         var bedbugTask = OrNull(SoqlAsync("wz6d-d3jb",
-            ("$select", "filing_date, infested_dwelling_unit_count, of_dwelling_units"),
+            ("$select", "building_id, filing_date, infested_dwelling_unit_count, of_dwelling_units"),
             ("$where", $"bbl='{bbl}'"),
             ("$order", "filing_date DESC"),
-            ("$limit", "20")));
+            ("$limit", "500")));
         var vacateTask = OrNull(SoqlAsync("tb8q-a3ar",
             ("$select", "vacate_type, primary_vacate_reason, vacate_effective_date, actual_rescind_date"),
             ("$where", $"bbl='{bbl}'"),
@@ -711,12 +732,12 @@ public static class NycPublicRecords
         // This dataset has no BBL column: borough, block and lot are separate, zero-padded text, and so is the date.
         var dobSince = DateTime.Today.AddYears(-3).ToString("yyyyMMdd", CultureInfo.InvariantCulture);
         var buildingsTask = OrNull(SoqlAsync("6bgk-3dad",
-            ("$select", "severity, count(*) AS n, max(issue_date) AS last"),
+            ("$select", "severity, bin, count(*) AS n, max(issue_date) AS last"),
             // Most lot numbers here have 4 digits like the BBL's, but some rows have 5.
             ("$where", $"boro='{bbl[..1]}' AND block='{bbl.Substring(1, 5)}' AND lot in ('{bbl[6..]}','0{bbl[6..]}') AND " +
                        $"ecb_violation_status='ACTIVE' AND issue_date>='{dobSince}' AND " +
                        "(violation_type IS NULL OR violation_type!='Signs')"),
-            ("$group", "severity")));
+            ("$group", "severity, bin")));
         await Task.WhenAll(evictionsTask, litigationTask, bedbugTask, vacateTask, rodentTask, buildingsTask);
 
         var ev = evictionsTask.Result?.FirstOrDefault() ?? default;
@@ -724,7 +745,7 @@ public static class NycPublicRecords
             Str(r, "casestatus"), Str(r, "findingofharassment"), Date(r, "caseopendate"))).ToList();
         var litigation = SummarizeLitigations(cases, DateTime.Today);
         var bedbugs = LatestBedbugFiling((bedbugTask.Result ?? []).Select(r => (
-            Date(r, "filing_date"), Int(r, "infested_dwelling_unit_count"), Int(r, "of_dwelling_units"))));
+            Str(r, "building_id"), Date(r, "filing_date"), Int(r, "infested_dwelling_unit_count"), Int(r, "of_dwelling_units"))));
         var vacates = vacateTask.Result is { } orders
             ? SummarizeVacates(orders.Select(r => new VacateRow(Str(r, "vacate_type"), Str(r, "primary_vacate_reason"),
                 Date(r, "vacate_effective_date"), Date(r, "actual_rescind_date"))), DateTime.Today)
@@ -741,7 +762,7 @@ public static class NycPublicRecords
             evictionsTask.Result is not null, litigationTask.Result is not null, bedbugTask.Result is not null,
             LatestHarassmentCase(cases),
             buildingsTask.Result is { } summonses
-                ? SummarizeBuildings(summonses.Select(r => (Str(r, "severity"), Int(r, "n"), Str(r, "last"))))
+                ? SummarizeBuildings(summonses.Select(r => (Str(r, "severity"), Int(r, "n"), Str(r, "last"), Str(r, "bin"))))
                 : null);
     }
 
@@ -773,14 +794,16 @@ public static class NycPublicRecords
             list.Count(r => r.Rescinded >= today.AddYears(-3)));
     }
 
-    public static BuildingsSummary SummarizeBuildings(IEnumerable<(string? Severity, int Count, string? Latest)> rows)
+    public static BuildingsSummary SummarizeBuildings(
+        IEnumerable<(string? Severity, int Count, string? Latest, string? Bin)> rows)
     {
         var list = rows.ToList();
         var latest = list.Max(r => r.Latest);
         return new BuildingsSummary(
             list.Sum(r => r.Count),
             list.Where(r => r.Severity?.Trim() == "CLASS - 1").Sum(r => r.Count),
-            DateTime.TryParseExact(latest, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : null);
+            DateTime.TryParseExact(latest, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : null,
+            list.Select(r => r.Bin).Where(b => b is not null && HasOwnBin(b)).Distinct().Count());
     }
 
     /// <summary>"Failed for Rat Activity" (with or without other reasons) is a rat finding; other failures aren't.</summary>
@@ -813,18 +836,24 @@ public static class NycPublicRecords
     }
 
     /// <summary>
-    /// Buildings file one bedbug report a year; a lot with several buildings files several on the same date.
-    /// Adds up the most recent filing date's rows.
+    /// Each building files its own bedbug report once a year, not all on the same day, and some file the same one
+    /// twice. Adds up each building's latest filing, leaving out buildings that haven't filed for over 18 months
+    /// before the lot's newest. The date is the newest filing that reports bedbugs, else the newest of all.
     /// </summary>
-    public static (int Infested, int? Units, DateTime? FiledOn) LatestBedbugFiling(IEnumerable<(DateTime? FiledOn, int Infested, int Units)> rows)
+    public static (int Infested, int? Units, DateTime? FiledOn) LatestBedbugFiling(
+        IEnumerable<(string? Building, DateTime? FiledOn, int Infested, int Units)> rows)
     {
-        var dated = rows.Where(r => r.FiledOn is not null).ToList();
-        if (dated.Count == 0)
+        var latest = rows.Where(r => r.FiledOn is not null)
+            .GroupBy(r => r.Building)
+            .Select(g => g.OrderByDescending(r => r.FiledOn!.Value.Date).ThenByDescending(r => r.Infested).First())
+            .ToList();
+        if (latest.Count == 0)
             return (0, null, null);
-        var latest = dated.Max(r => r.FiledOn!.Value).Date;
-        var sameDay = dated.Where(r => r.FiledOn!.Value.Date == latest).ToList();
-        var units = sameDay.Sum(r => r.Units);
-        return (sameDay.Sum(r => r.Infested), units > 0 ? units : null, latest);
+        var newest = latest.Max(r => r.FiledOn!.Value);
+        var current = latest.Where(r => r.FiledOn >= newest.AddMonths(-18)).ToList();
+        var units = current.Sum(r => r.Units);
+        var reported = current.Where(r => r.Infested > 0).Max(r => r.FiledOn) ?? newest;
+        return (current.Sum(r => r.Infested), units > 0 ? units : null, reported.Date);
     }
 
     // ---------- helpers ----------

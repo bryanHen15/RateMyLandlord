@@ -54,17 +54,19 @@ public class PublicRecordsTests
     }
 
     [Fact]
-    public void Bedbugs_add_up_buildings_from_the_latest_filing_only()
+    public void Bedbug_filings_add_up_each_buildings_latest()
     {
-        var rows = new (DateTime?, int, int)[]
+        var rows = new (string?, DateTime?, int, int)[]
         {
-            (new DateTime(2026, 3, 1, 10, 0, 0), 2, 40),
-            (new DateTime(2026, 3, 1, 15, 0, 0), 1, 60),
-            (new DateTime(2025, 3, 1), 9, 100),
-            (null, 50, 50),
+            ("a", new DateTime(2026, 3, 1), 2, 60),
+            ("a", new DateTime(2026, 3, 1), 2, 60),    // the same filing twice
+            ("a", new DateTime(2025, 3, 1), 9, 60),    // last year's
+            ("b", new DateTime(2026, 12, 20), 0, 40),  // filed on another day
+            ("c", new DateTime(2019, 1, 1), 7, 10),    // stopped filing long ago
+            ("d", null, 50, 50),
         };
         var (infested, units, filed) = NycPublicRecords.LatestBedbugFiling(rows);
-        Assert.Equal(3, infested);
+        Assert.Equal(2, infested);
         Assert.Equal(100, units);
         Assert.Equal(new DateTime(2026, 3, 1), filed);
     }
@@ -77,6 +79,12 @@ public class PublicRecordsTests
         Assert.Null(units);
         Assert.Null(filed);
     }
+
+    [Theory]
+    [InlineData("2009171", "2028800017", "bin='2009171'")]
+    [InlineData("3000000", "3073030045", "boroid='3' AND block='7303' AND lot='45'")]
+    public void A_placeholder_building_number_is_never_looked_up(string bin, string bbl, string filter) =>
+        Assert.Equal(filter, NycPublicRecords.RegistrationFilter(bin, bbl));
 
     private static List<JsonElement> Contacts(string json) => [.. JsonDocument.Parse(json).RootElement.EnumerateArray()];
 

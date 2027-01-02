@@ -218,6 +218,7 @@ public static class RatingUi
         void Arrange(int columns)
         {
             columns = Math.Clamp(columns, 1, Math.Max(1, tiles.Count));
+            if (tiles.Count == 4 && columns == 3) columns = 2;   // two and two rather than three and one
             if (columns == grid.ColumnDefinitions.Count) return;
             grid.ColumnDefinitions.Clear();
             grid.RowDefinitions.Clear();

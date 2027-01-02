@@ -314,7 +314,8 @@ public static class NjPublicRecords
             _ => null
         };
         // Other classes fill the dwelling count with placeholders, so only trust it on housing.
-        var homes = residential.Sum(r => r.Dwellings);
+        // An apartment building has at least five; a smaller number there is a placeholder, so say nothing.
+        var homes = residential.Any(r => r.PropertyClass == "4C" && r.Dwellings < 5) ? 0 : residential.Sum(r => r.Dwellings);
         var year = main.Where(r => r.YearBuilt is > 1600 and < 2200)
             .GroupBy(r => r.YearBuilt).OrderByDescending(g => g.Count()).Select(g => (int?)g.Key).FirstOrDefault();
         return new NjPropertyFacts(type, year, homes > 0 ? homes : null, block, lot);

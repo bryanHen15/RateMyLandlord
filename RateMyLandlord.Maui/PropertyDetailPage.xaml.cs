@@ -15,7 +15,17 @@ public partial class PropertyDetailPage : ContentPage
     public PropertyDetailPage(LandlordProperty property, LookupResult? preloadedRecords = null)
     {
         InitializeComponent();
-        SizeChanged += (_, _) => RatingUi.StackWhenNarrow(HeroGrid, ScoreCard, Width);
+        SizeChanged += (_, _) =>
+        {
+            RatingUi.StackWhenNarrow(HeroGrid, ScoreCard, Width);
+            if (Width <= 0) return;
+            // On a phone the landlord's name needs the width: the buttons move out of its way.
+            var narrow = Width < RatingUi.NarrowWidth;
+            LandlordPillButton.IsVisible = !narrow;
+            Grid.SetRow(LandlordCardButton, narrow ? 1 : 0);
+            Grid.SetColumn(LandlordCardButton, narrow ? 1 : 2);
+            LandlordCardButton.HorizontalOptions = narrow ? LayoutOptions.Start : LayoutOptions.Fill;
+        };
         _property = property;
 
         // Header pill acts as a button: tap / Enter opens the landlord page, hover brightens it.
@@ -263,7 +273,7 @@ public partial class PropertyDetailPage : ContentPage
         if (report.Problems() is { Count: > 0 } problems)
             PublicRecordsContainer.Add(ProblemsSummary(problems));
 
-        if (report.BuildingsOnLot > 1)
+        if (report.BuildingsOnLot > 1 && NycPublicRecords.HasOwnBin(report.Building.Bin))
             PublicRecordsContainer.Add(ScopeToggle(report));
 
         // Open violations by severity: four across on desktop, two by two on phones.
@@ -276,7 +286,7 @@ public partial class PropertyDetailPage : ContentPage
                 !report.ComplaintsLoaded ? "311 complaints didn't load"
                     : buildingOnly ? "311 housing complaints (12 mo, whole lot)" : "311 housing complaints (12 mo)",
                 report.Total311 > 10 ? RatingUi.Okay : RatingUi.ColorFor(0))
-        ]));
+        ], minTileWidth: 130));
 
         View ViolationTile(int count, string caption, Color color) => report.ViolationsLoaded
             ? StatTile(count.ToString(), caption, color)
@@ -333,7 +343,8 @@ public partial class PropertyDetailPage : ContentPage
         if (v.RecentOpen.Count > 0)
         {
             PublicRecordsContainer.Add(new Label { Text = "Latest open violations", FontSize = 13, FontFamily = "OpenSansSemibold" });
-            foreach (var item in v.RecentOpen)
+            // The newest few, the most serious of them first.
+            foreach (var item in v.RecentOpen.OrderBy(i => i.Class switch { "C" => 0, "B" => 1, "A" => 2, _ => 3 }))
             {
                 var (color, name) = item.Class switch
                 {
@@ -358,7 +369,8 @@ public partial class PropertyDetailPage : ContentPage
         {
             // Each registered name links to that company's landlord page.
             var row = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap, AlignItems = Microsoft.Maui.Layouts.FlexAlignItems.Center };
-            row.Add(new Label { Text = "📋  Registered with HPD:", FontSize = 13, Margin = new Thickness(0, 0, 10, 4) });
+            var registered = reg.RanOut is { } ended ? $"📋  HPD registration ran out {ended:MMM yyyy}:" : "📋  Registered with HPD:";
+            row.Add(new Label { Text = registered, FontSize = 13, Margin = new Thickness(0, 0, 10, 4) });
             foreach (var (role, name) in new[] { ("Managing agent", reg.ManagingAgent), ("Owner", reg.Owner) })
             {
                 if (name is null) continue;
@@ -371,9 +383,9 @@ public partial class PropertyDetailPage : ContentPage
                     $"{role}: {name}", "Opens the landlord's page");
                 row.Add(link);
             }
-            if (reg.HasIndividual)
-                row.Add(RatingUi.Muted("A private individual is also registered. We don't show people's names.", 13));
             PublicRecordsContainer.Add(row);
+            if (reg.HasIndividual)
+                PublicRecordsContainer.Add(RatingUi.Muted("A private individual is also registered. We don't show people's names.", 13));
         }
 
         PublicRecordsContainer.Add(RatingUi.Muted(
@@ -475,7 +487,12 @@ public partial class PropertyDetailPage : ContentPage
         SemanticProperties.SetHeadingLevel(heading, SemanticHeadingLevel.Level3);
         stack.Add(heading);
         foreach (var problem in problems)
-            stack.Add(new Label { Text = $"•  {problem}", FontSize = 14 });
+        {
+            var row = new Grid { ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star)], ColumnSpacing = 8 };
+            row.Add(new Label { Text = "•", FontSize = 14 }, 0);
+            row.Add(new Label { Text = problem, FontSize = 14 }, 1);
+            stack.Add(row);
+        }
         return RatingUi.Card(stack, new Thickness(14, 10));
     }
 
@@ -487,8 +504,9 @@ public partial class PropertyDetailPage : ContentPage
 
         void Row(string emoji, string text, Color color)
         {
-            var row = new Grid { ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star)], ColumnSpacing = 10 };
-            row.Add(new Label { Text = emoji, FontSize = 15 }, 0);
+            // A fixed icon column, so ticks and emoji leave the words lined up.
+            var row = new Grid { ColumnDefinitions = [new(24), new(GridLength.Star)], ColumnSpacing = 8 };
+            row.Add(new Label { Text = emoji, FontSize = 15, HorizontalTextAlignment = TextAlignment.Center }, 0);
             row.Add(new Label { Text = text, FontSize = 14, TextColor = color }, 1);
             stack.Add(row);
         }
@@ -532,7 +550,8 @@ public partial class PropertyDetailPage : ContentPage
                       (f.LastEviction is { } last ? $", most recently {last:MMM yyyy}." : "."),
                 f.Evictions3Years >= 3 ? RatingUi.Poor : RatingUi.Okay);
         else if (f.EvictionsLoaded)
-            Row("✓", "No marshal evictions in the last 3 years.", RatingUi.Good);
+            Row("✓", "No marshal evictions matched to this tax lot in the last 3 years. Some city records have no lot number.",
+                RatingUi.Good);
 
         if (f.BedbugFiledOn is { } filed)
         {

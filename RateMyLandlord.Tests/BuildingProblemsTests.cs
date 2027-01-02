@@ -126,8 +126,8 @@ public class BuildingProblemsTests
     public void Buildings_violations_are_counted_by_class()
     {
         var summary = NycPublicRecords.SummarizeBuildings(
-            [("CLASS - 1", 2, "20250301"), ("CLASS - 2", 3, "20261105"), ("Hazardous", 1, null)]);
-        Assert.Equal(new BuildingsSummary(6, 2, new DateTime(2026, 11, 5)), summary);
+            [("CLASS - 1", 2, "20250301", "2008222"), ("CLASS - 2", 3, "20261105", "2008223"), ("Hazardous", 1, null, "2000000")]);
+        Assert.Equal(new BuildingsSummary(6, 2, new DateTime(2026, 11, 5), 2), summary);
         Assert.Equal(new BuildingsSummary(0, 0, null), NycPublicRecords.SummarizeBuildings([]));
     }
 

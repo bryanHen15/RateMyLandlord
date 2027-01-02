@@ -40,6 +40,10 @@ public class NjPublicRecordsTests
         Assert.Equal(expected, AddressRegion.MayNameNewJerseyTown(address));
 
     [Fact]
+    public void An_apartment_building_listed_with_one_home_shows_no_count() =>
+        Assert.Null(NjPublicRecords.Summarize([new("4C", 1, 1920, null)], "1", "2")!.Homes);
+
+    [Fact]
     public void Matches_despite_abbreviations_units_and_case()
     {
         var match = NjPublicRecords.PickCandidate("115 bloomfield st apt 3, hoboken nj", Response(Candidate("115", "Bloomfield Street", "Hoboken", "07030")));
