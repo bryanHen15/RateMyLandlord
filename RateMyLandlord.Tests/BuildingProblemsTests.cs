@@ -78,6 +78,16 @@ public class BuildingProblemsTests
     }
 
     [Fact]
+    public void Missing_complaints_are_left_out_of_the_share_text()
+    {
+        var report = Report(new(0, 1, 0, 1, []), Flags()) with { ComplaintsLoaded = false };
+        Assert.True(report.Incomplete);
+        var text = ShareText.ForBuilding(new LandlordProperty("Acme", "10 Main St"), report);
+        Assert.Contains("1 hazardous HPD violations open.", text);
+        Assert.DoesNotContain("311", text);
+    }
+
+    [Fact]
     public async Task Incomplete_results_are_asked_for_again()
     {
         var cache = new Dictionary<string, Task<int>>();

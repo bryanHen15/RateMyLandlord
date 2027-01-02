@@ -49,8 +49,12 @@ public record PublicRecordReport(
     IReadOnlyList<ComplaintCount> Complaints311,
     int Total311,
     BuildingRegistration? Registration,
-    TenantRedFlags? RedFlags = null)
+    TenantRedFlags? RedFlags = null,
+    bool ComplaintsLoaded = true)
 {
+    /// <summary>A source didn't answer, so the page says so and asks again next time.</summary>
+    public bool Incomplete => !ComplaintsLoaded || RedFlags is { Incomplete: true };
+
     /// <summary>
     /// The most serious things on record, in a few words each, for the top of the page. Empty doesn't mean the
     /// building is fine: it means none of these showed up in what loaded.
@@ -160,7 +164,7 @@ public static class NycPublicRecords
     /// <summary>Full report for an address. Returns null if it isn't a recognizable NYC building. Results are cached per session.</summary>
     public static Task<PublicRecordReport?> GetReportAsync(string address, RecordScope scope = RecordScope.Lot) =>
         CachedAsync(Cache, $"{scope}|{address}", () => LoadReportAsync(address, scope),
-            report => report?.RedFlags is not { Incomplete: true });
+            report => report is not { Incomplete: true });
 
     /// <summary>
     /// Cheap per-building check used on search cards: geocode + one grouped count of open HPD
@@ -225,14 +229,28 @@ public static class NycPublicRecords
         var violations = GetViolationsAsync(violationFilter);
         // These two are extras: if one fails, show the report without it and ask again next time.
         var buildingsOnLot = OrElse(CachedAsync(LotCountCache, building.Bbl, () => CountBuildingsOnLotAsync(building.Bbl)), 1);
-        var complaints = CachedAsync(ComplaintsCache, building.Bbl, () => Get311Async(building.Bbl));
+        var complaints = ComplaintsOrNoneAsync(building.Bbl);
         var registration = OrElse(CachedAsync(RegistrationCache, building.Bin, () => GetRegistrationAsync(building.Bin)), null);
         // A report with a source missing is shown, but asked for again next time.
         var redFlags = CachedAsync(RedFlagsCache, building.Bbl, () => GetRedFlagsAsync(building.Bbl), f => f is not { Incomplete: true });
         await Task.WhenAll(violations, buildingsOnLot, complaints, registration, redFlags);
 
         return new PublicRecordReport(building, scope, buildingsOnLot.Result, violations.Result,
-            complaints.Result.Top, complaints.Result.Total, registration.Result, redFlags.Result);
+            complaints.Result.Top, complaints.Result.Total, registration.Result, redFlags.Result, complaints.Result.Loaded);
+    }
+
+    /// <summary>311 is a very large dataset and the likeliest to time out; the violations are still worth showing without it.</summary>
+    private static async Task<(IReadOnlyList<ComplaintCount> Top, int Total, bool Loaded)> ComplaintsOrNoneAsync(string bbl)
+    {
+        try
+        {
+            var (top, total) = await CachedAsync(ComplaintsCache, bbl, () => Get311Async(bbl));
+            return (top, total, true);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException)
+        {
+            return ([], 0, false);
+        }
     }
 
     /// <summary>The value, or the fallback when the request fails or times out.</summary>
@@ -646,10 +664,13 @@ public static class NycPublicRecords
             evictionsTask.Result is not null, litigationTask.Result is not null, bedbugTask.Result is not null);
     }
 
+    /// <summary>How long an extra record source gets before the page goes ahead without it.</summary>
+    private static readonly TimeSpan ExtraWait = TimeSpan.FromSeconds(12);
+
     private static async Task<List<JsonElement>?> OrNull(Task<List<JsonElement>> query)
     {
-        try { return await query; }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException) { return null; }
+        try { return await query.WaitAsync(ExtraWait); }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException or TimeoutException) { return null; }
     }
 
     /// <summary>

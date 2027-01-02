@@ -33,8 +33,10 @@ public static class ShareText
         if (report is not null)
         {
             var v = report.Violations;
-            sb.AppendLine($"NYC records: {v.OpenC} immediately hazardous and {v.OpenB} hazardous HPD violations open, " +
-                          $"{Plural(report.Total311, "311 housing complaint")} in the last 12 months.");
+            var complaints = report.ComplaintsLoaded
+                ? $", {Plural(report.Total311, "311 housing complaint")} in the last 12 months"
+                : "";
+            sb.AppendLine($"NYC records: {v.OpenC} immediately hazardous and {v.OpenB} hazardous HPD violations open{complaints}.");
             if (report.RedFlags is { } f)
             {
                 var flags = new List<string>();

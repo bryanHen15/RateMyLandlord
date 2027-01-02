@@ -252,8 +252,9 @@ public partial class PropertyDetailPage : ContentPage
             StatTile(v.OpenC.ToString(), "Open: immediately hazardous", v.OpenC > 0 ? RatingUi.Poor : RatingUi.Good),
             StatTile(v.OpenB.ToString(), "Open: hazardous", v.OpenB > 0 ? RatingUi.Okay : RatingUi.Good),
             StatTile(v.OpenA.ToString(), "Open: non-hazardous", RatingUi.ColorFor(0)),
-            StatTile(report.Total311.ToString(),
-                buildingOnly ? "311 housing complaints (12 mo, whole lot)" : "311 housing complaints (12 mo)",
+            StatTile(report.ComplaintsLoaded ? report.Total311.ToString() : "—",
+                !report.ComplaintsLoaded ? "311 complaints didn't load"
+                    : buildingOnly ? "311 housing complaints (12 mo, whole lot)" : "311 housing complaints (12 mo)",
                 report.Total311 > 10 ? RatingUi.Okay : RatingUi.ColorFor(0))
         ]));
 
@@ -266,15 +267,14 @@ public partial class PropertyDetailPage : ContentPage
             PublicRecordsContainer.Add(RatingUi.Muted("311 doesn't record individual buildings, so complaints still cover the whole lot.", 12));
 
         if (report.RedFlags is { } flags)
-        {
             PublicRecordsContainer.Add(RedFlagsSection(flags, report.BuildingsOnLot > 1));
-            if (flags.Incomplete)
-            {
-                PublicRecordsContainer.Add(RatingUi.Muted("Some city records didn't load, so this list is incomplete.", 13));
-                var retry = new Button { Text = "Try again", Style = RatingUi.Style("SecondaryButton"), HorizontalOptions = LayoutOptions.Start };
-                retry.Clicked += async (_, _) => await LoadPublicRecordsAsync();
-                PublicRecordsContainer.Add(retry);
-            }
+
+        if (report.Incomplete)
+        {
+            PublicRecordsContainer.Add(RatingUi.Muted("Some city records didn't load, so this page is incomplete.", 13));
+            var retry = new Button { Text = "Try again", Style = RatingUi.Style("SecondaryButton"), HorizontalOptions = LayoutOptions.Start };
+            retry.Clicked += async (_, _) => await LoadPublicRecordsAsync();
+            PublicRecordsContainer.Add(retry);
         }
 
         // Top 311 complaint types
