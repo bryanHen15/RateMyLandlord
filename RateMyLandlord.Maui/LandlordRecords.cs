@@ -111,11 +111,14 @@ public static class LandlordRecords
         var truncated = regIds.Count > MaxBuildings;
         regIds = regIds.Take(MaxBuildings).ToList();
 
-        // 2. buildings for those registrations (chunked to keep URLs short)
+        // 2. buildings for those registrations (chunked to keep URLs short). One that ran out over a year ago no
+        // longer says who is responsible, as on the building page.
+        var stillListed = DateTime.Today.AddYears(-1).ToString("yyyy-MM-dd'T'00:00:00", System.Globalization.CultureInfo.InvariantCulture);
         var buildingChunks = await Task.WhenAll(regIds.Chunk(ChunkSize).Select(chunk =>
             NycPublicRecords.SoqlAsync("tesw-yqqr",
                 ("$select", "bin, boroid, block, lot, housenumber, streetname"),
-                ("$where", $"registrationid in ({string.Join(",", chunk)})"),
+                ("$where", $"registrationid in ({string.Join(",", chunk)}) AND " +
+                           $"(registrationenddate IS NULL OR registrationenddate>='{stillListed}')"),
                 ("$limit", "5000"))));
 
         var buildings = buildingChunks.SelectMany(c => c)
