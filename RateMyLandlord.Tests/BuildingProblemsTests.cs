@@ -6,9 +6,9 @@ public class BuildingProblemsTests
 {
     private static readonly DateTime Today = new(2027, 1, 2);
 
-    private static PublicRecordReport Report(ViolationSummary violations, TenantRedFlags? flags) => new(
+    private static PublicRecordReport Report(ViolationSummary violations, TenantRedFlags? flags, int buildings = 1) => new(
         new BuildingMatch("10 Main St", "10 Main St, Bronx", "Bronx", "2000000001", "2000001"),
-        RecordScope.Lot, 1, violations, [], 0, null, flags);
+        RecordScope.Lot, buildings, violations, [], 0, null, flags);
 
     private static TenantRedFlags Flags(RodentSummary? rodents = null, VacateSummary? vacates = null) =>
         new(0, null, 0, 0, false, 0, null, null, rodents ?? new(0, 0, null), vacates ?? new(0, false, null, null, 0));
@@ -17,30 +17,65 @@ public class BuildingProblemsTests
     public void A_quiet_building_has_no_problem_list() =>
         Assert.Empty(Report(new(2, 0, 0, 2, []), Flags(new(4, 0, null))).Problems());
 
-    [Fact]
-    public void Serious_records_are_listed_worst_first()
-    {
-        var flags = Flags(new(3, 2, Today), new(1, true, "Fire Damage", Today, 0)) with
+    private static TenantRedFlags EverythingWrong() =>
+        Flags(new(3, 2, Today), new(1, true, "Fire Damage", Today, 0)) with
         {
-            HarassmentFinding = true, OpenLitigations = 2, Evictions3Years = 4, BedbugInfestedUnits = 1
+            HarassmentFinding = true, HarassmentCaseOpened = new(2019, 3, 1), OpenLitigations = 2,
+            Evictions3Years = 4, BedbugInfestedUnits = 1, BedbugFiledOn = new(2026, 12, 1)
         };
+
+    [Fact]
+    public void Serious_records_are_listed_worst_first_with_their_years() =>
         Assert.Equal(
-            ["A city vacate order is in effect", "1 immediately hazardous violation open", "3 hazardous violations open",
-             "A tenant harassment finding", "2 open housing court cases", "4 evictions in 3 years",
-             "Bedbugs reported by the owner", "Rats found by city inspectors"],
-            Report(new(0, 3, 1, 4, []), flags).Problems());
+            ["An HPD vacate order with no lift date, from 2027", "1 immediately hazardous violation open",
+             "3 hazardous violations open", "A tenant harassment finding, case opened 2019", "2 open housing court cases",
+             "4 evictions in 3 years", "Bedbugs reported in the owner's 2026 filing",
+             "Rats found by city inspectors in the last 3 years"],
+            Report(new(0, 3, 1, 4, []), EverythingWrong()).Problems(Today));
+
+    [Fact]
+    public void Lot_wide_records_say_so_when_the_lot_has_several_buildings()
+    {
+        var problems = Report(new(0, 1, 0, 1, []), EverythingWrong(), buildings: 3).Problems(Today);
+        Assert.Equal("1 hazardous violation open", problems.Single(p => !p.EndsWith("(on this tax lot)")));
     }
+
+    [Fact]
+    public void An_old_bedbug_filing_is_not_a_current_problem() =>
+        Assert.Empty(Report(new(0, 0, 0, 0, []),
+            Flags() with { BedbugInfestedUnits = 2, BedbugFiledOn = new(2019, 12, 1) }).Problems(Today));
+
+    [Fact]
+    public void A_report_missing_any_source_is_incomplete()
+    {
+        var report = Report(new(0, 0, 0, 0, []), Flags());
+        Assert.False(report.Incomplete);
+        Assert.True((report with { ViolationsLoaded = false }).Incomplete);
+        Assert.True((report with { DetailsLoaded = false }).Incomplete);
+        Assert.True((report with { DetailsLoaded = false }).RedFlagsMayBeAnotherBuilding);
+        Assert.DoesNotContain("0 immediately", ShareText.ForBuilding(
+            new LandlordProperty("Acme", "10 Main St"), report with { ViolationsLoaded = false }));
+    }
+
+    [Fact]
+    public void The_latest_harassment_case_is_dated() =>
+        Assert.Equal(new DateTime(2021, 5, 1), NycPublicRecords.LatestHarassmentCase(
+        [
+            new("CLOSED", "After Trial", new(2015, 1, 1)),
+            new("CLOSED", "After Inquest", new(2021, 5, 1)),
+            new("OPEN", "No Harassment", new(2026, 1, 1))
+        ]));
 
     [Fact]
     public void Open_violations_are_listed_even_without_the_other_records() =>
         Assert.Equal(["2 immediately hazardous violations open"], Report(new(0, 0, 2, 2, []), null).Problems());
 
     [Fact]
-    public void A_vacate_order_without_a_lift_date_is_in_effect()
+    public void A_whole_building_order_supplies_the_reason_and_date()
     {
         var summary = NycPublicRecords.SummarizeVacates(
         [
-            new("Partial", "Illegal Occupancy", new(2019, 5, 1), null),
+            new("Partial", "Illegal Occupancy", new(2026, 6, 1), null),
             new("Entire Building", "Fire Damage", new(2025, 3, 10), null),
             new("Partial", "Habitability", new(2024, 1, 5), new(2024, 6, 1)),
             new("Partial", "Fire Damage", new(2015, 1, 5), new(2015, 6, 1))
@@ -48,11 +83,14 @@ public class BuildingProblemsTests
         Assert.Equal(new VacateSummary(2, true, "Fire Damage", new DateTime(2025, 3, 10), 1), summary);
     }
 
-    [Fact]
-    public void An_impossible_start_date_is_left_out()
+    [Theory]
+    [InlineData(2040, 8, 20, null)]
+    [InlineData(2027, 1, 4, "2027-01-04")]
+    public void Only_clearly_wrong_future_dates_are_left_out(int year, int month, int day, string? shown)
     {
-        var summary = NycPublicRecords.SummarizeVacates([new("Partial", "Illegal Occupancy", new(2040, 8, 20), null)], Today);
-        Assert.Equal(new VacateSummary(1, false, "Illegal Occupancy", null, 0), summary);
+        var summary = NycPublicRecords.SummarizeVacates([new("Partial", "Illegal Occupancy", new(year, month, day), null)], Today);
+        Assert.Equal(shown, summary.Dated?.ToString("yyyy-MM-dd"));
+        Assert.Equal(1, summary.NotLifted);
     }
 
     [Fact]

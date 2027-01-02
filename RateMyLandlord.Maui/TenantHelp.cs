@@ -21,8 +21,9 @@ public static class TenantHelp
                 "State flood notice", "https://nj.gov/dca/codes/offices/pdf/Flood_Risk_Notice.pdf")
         };
         if (yearBuilt is not >= 1978)
-            items.Add(new("🎨", "Lead paint: rentals built before 1978 generally have to be inspected and hold a lead-safe " +
-                                "certificate. Ask to see it.",
+            items.Add(new("🎨", "Lead paint: many rentals built before 1978 have to be inspected and hold a lead-safe " +
+                                "certificate. Some are exempt, including some apartment buildings with no open lead " +
+                                "violations. Ask for the certificate or the reason there isn't one.",
                 "State lead paint rules", "https://www.nj.gov/dca/codes/resources/leadpaint.shtml"));
         items.Add(new("📘", "Your rights: Truth in Renting is the state's guide for tenants and landlords.",
             "Read Truth in Renting", "https://www.nj.gov/dca/codes/publications/pdf_lti/t_i_r.pdf"));

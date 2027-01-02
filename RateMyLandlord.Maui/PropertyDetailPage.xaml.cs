@@ -249,25 +249,31 @@ public partial class PropertyDetailPage : ContentPage
         // Open violations by severity: four across on desktop, two by two on phones.
         PublicRecordsContainer.Add(RatingUi.TileGrid(
         [
-            StatTile(v.OpenC.ToString(), "Open: immediately hazardous", v.OpenC > 0 ? RatingUi.Poor : RatingUi.Good),
-            StatTile(v.OpenB.ToString(), "Open: hazardous", v.OpenB > 0 ? RatingUi.Okay : RatingUi.Good),
-            StatTile(v.OpenA.ToString(), "Open: non-hazardous", RatingUi.ColorFor(0)),
+            ViolationTile(v.OpenC, "Open: immediately hazardous", v.OpenC > 0 ? RatingUi.Poor : RatingUi.Good),
+            ViolationTile(v.OpenB, "Open: hazardous", v.OpenB > 0 ? RatingUi.Okay : RatingUi.Good),
+            ViolationTile(v.OpenA, "Open: non-hazardous", RatingUi.ColorFor(0)),
             StatTile(report.ComplaintsLoaded ? report.Total311.ToString() : "—",
                 !report.ComplaintsLoaded ? "311 complaints didn't load"
                     : buildingOnly ? "311 housing complaints (12 mo, whole lot)" : "311 housing complaints (12 mo)",
                 report.Total311 > 10 ? RatingUi.Okay : RatingUi.ColorFor(0))
         ]));
 
+        View ViolationTile(int count, string caption, Color color) => report.ViolationsLoaded
+            ? StatTile(count.ToString(), caption, color)
+            : StatTile("—", $"{caption} (didn't load)", RatingUi.ColorFor(0));
+
         var where = report.BuildingsOnLot <= 1 ? "" : buildingOnly ? "In this building: " : "Across the whole lot: ";
         PublicRecordsContainer.Add(RatingUi.Muted(
-            v.OpenTotal == 0 && v.LastThreeYears == 0
-                ? $"✓ {where}No HPD violations recorded in the last 3 years."
-                : $"{where}{v.LastThreeYears} HPD violation{(v.LastThreeYears == 1 ? "" : "s")} issued in the last 3 years, {v.OpenTotal} still open.", 13));
+            !report.ViolationsLoaded
+                ? "HPD violations didn't load. This doesn't mean there are none."
+                : v.OpenTotal == 0 && v.LastThreeYears == 0
+                    ? $"✓ {where}No HPD violations recorded in the last 3 years."
+                    : $"{where}{v.LastThreeYears} HPD violation{(v.LastThreeYears == 1 ? "" : "s")} issued in the last 3 years, {v.OpenTotal} still open.", 13));
         if (buildingOnly)
             PublicRecordsContainer.Add(RatingUi.Muted("311 doesn't record individual buildings, so complaints still cover the whole lot.", 12));
 
         if (report.RedFlags is { } flags)
-            PublicRecordsContainer.Add(RedFlagsSection(flags, report.BuildingsOnLot > 1));
+            PublicRecordsContainer.Add(RedFlagsSection(flags, report.RedFlagsMayBeAnotherBuilding));
 
         if (report.Incomplete)
         {
@@ -464,17 +470,20 @@ public partial class PropertyDetailPage : ContentPage
 
         var neutral = RatingUi.MutedText;
 
-        if (f.Vacates is { InEffect: > 0 } order)
-            Row("⛔", "A city order to leave is in effect for " + (order.EntireBuilding ? "an entire building here" : "part of a building here") +
+        if (f.Vacates is { NotLifted: > 0 } order)
+            Row("⛔", "HPD vacate order for " + (order.EntireBuilding ? "an entire building here" : "part of a building here") +
                       (order.Reason is { } reason ? $" ({reason.ToLowerInvariant()})" : "") +
-                      (order.Since is { } since ? $", since {since:MMM yyyy}." : "."), RatingUi.Poor);
+                      (order.Dated is { } dated ? $", dated {dated:MMM yyyy}." : ".") +
+                      " The city's data shows no date it was lifted.", RatingUi.Poor);
         else if (f.Vacates is { Lifted3Years: > 0 } lifted)
-            Row("⛔", $"{RatingUi.Plural(lifted.Lifted3Years, "city vacate order")} lifted in the last 3 years, none in effect now.", neutral);
+            Row("⛔", $"{RatingUi.Plural(lifted.Lifted3Years, "HPD vacate order")} lifted in the last 3 years, none without a lift date.", neutral);
         else if (f.Vacates is not null)
-            Row("✓", "No city vacate order in effect.", RatingUi.Good);
+            Row("✓", "No open HPD vacate order. Buildings Department orders aren't checked.", RatingUi.Good);
 
         if (f.HarassmentFinding)
-            Row("⚖️", "HPD has won a tenant harassment finding against this building's owner in housing court.", RatingUi.Poor);
+            Row("⚖️", "Housing court records show a tenant harassment finding here" +
+                      (f.HarassmentCaseOpened is { } opened ? $", in a case opened in {opened.Year}" : "") +
+                      ". The owner may have changed since.", RatingUi.Poor);
 
         if (f.OpenLitigations > 0)
             Row("⚖️", $"{RatingUi.Plural(f.OpenLitigations, "open HPD housing court case")} " +
