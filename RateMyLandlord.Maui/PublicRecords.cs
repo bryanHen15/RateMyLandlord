@@ -81,7 +81,8 @@ public record PublicRecordReport(
         if (RedFlags is not { } f)
             return found;
         if (f.Buildings is { MostSerious: > 0 } dob)
-            found.Add(Count(dob.MostSerious, "top-class Buildings Department violation") + " still marked active" + lot);
+            found.Add(Count(dob.MostSerious, "Class 1 (immediately hazardous) Buildings Department summons", "es") +
+                      " not marked resolved" + lot);
         if (f.HarassmentFinding)
             found.Add("A tenant harassment finding" +
                       (f.HarassmentCaseOpened is { } opened ? $", case opened {opened.Year}" : "") + lot);
@@ -97,7 +98,7 @@ public record PublicRecordReport(
         return found;
     }
 
-    private static string Count(int n, string what) => $"{n} {what}{(n == 1 ? "" : "s")}";
+    private static string Count(int n, string what, string plural = "s") => $"{n} {what}{(n == 1 ? "" : plural)}";
 }
 
 /// <summary>Court and health records renters ask about most: evictions, HPD lawsuits, harassment findings, bedbugs.</summary>
@@ -129,7 +130,8 @@ public record TenantRedFlags(
 
 /// <summary>
 /// Department of Buildings summonses (construction, elevator, boiler and other safety rules) issued in the last
-/// 3 years that the city still marks active.
+/// 3 years that the city still marks active. "Active" means not resolved; it isn't a ruling, and many are still
+/// waiting for a hearing, so the app never calls them proven violations.
 /// </summary>
 /// <param name="MostSerious">Those in Class 1, which the city calls immediately hazardous.</param>
 public record BuildingsSummary(int Active, int MostSerious, DateTime? Latest);
@@ -694,7 +696,8 @@ public static class NycPublicRecords
         var dobSince = DateTime.Today.AddYears(-3).ToString("yyyyMMdd", CultureInfo.InvariantCulture);
         var buildingsTask = OrNull(SoqlAsync("6bgk-3dad",
             ("$select", "severity, count(*) AS n, max(issue_date) AS last"),
-            ("$where", $"boro='{bbl[..1]}' AND block='{bbl.Substring(1, 5)}' AND lot='{bbl[6..]}' AND " +
+            // Most lot numbers here have 4 digits like the BBL's, but some rows have 5.
+            ("$where", $"boro='{bbl[..1]}' AND block='{bbl.Substring(1, 5)}' AND lot in ('{bbl[6..]}','0{bbl[6..]}') AND " +
                        $"ecb_violation_status='ACTIVE' AND issue_date>='{dobSince}' AND " +
                        "(violation_type IS NULL OR violation_type!='Signs')"),
             ("$group", "severity")));

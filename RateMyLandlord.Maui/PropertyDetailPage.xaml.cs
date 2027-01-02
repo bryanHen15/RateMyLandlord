@@ -501,12 +501,13 @@ public partial class PropertyDetailPage : ContentPage
             Row("✓", "No open HPD vacate order. Buildings Department orders aren't checked.", RatingUi.Good);
 
         if (f.Buildings is { Active: > 0 } dob)
-            Row("🏗️", $"{RatingUi.Plural(dob.Active, "Buildings Department violation")} from the last 3 years still marked active" +
-                      (dob.MostSerious > 0 ? $", {dob.MostSerious} in the most serious class" : "") +
-                      (dob.Latest is { } issued ? $". Latest issued {issued:MMM yyyy}." : "."),
+            Row("🏗️", $"{dob.Active} Buildings Department summons{(dob.Active == 1 ? "" : "es")} from the last 3 years not marked resolved" +
+                      (dob.MostSerious > 0 ? $", {dob.MostSerious} of them Class 1 (immediately hazardous)" : "") +
+                      (dob.Latest is { } issued ? $". Latest issued {issued:MMM yyyy}." : ".") +
+                      " Some may still be waiting for a hearing.",
                 dob.MostSerious > 0 ? RatingUi.Poor : RatingUi.Okay);
         else if (f.Buildings is not null)
-            Row("✓", "No active Buildings Department summonses from the last 3 years.", RatingUi.Good);
+            Row("✓", "No unresolved Buildings Department summonses from the last 3 years.", RatingUi.Good);
 
         if (f.HarassmentFinding)
             Row("⚖️", "Housing court records show a tenant harassment finding here" +

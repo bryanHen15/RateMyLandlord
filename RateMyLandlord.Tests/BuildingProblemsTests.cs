@@ -30,7 +30,7 @@ public class BuildingProblemsTests
     public void Serious_records_are_listed_worst_first_with_their_years() =>
         Assert.Equal(
             ["An HPD vacate order with no lift date, from 2027", "1 immediately hazardous violation open",
-             "3 hazardous violations open", "2 top-class Buildings Department violations still marked active",
+             "3 hazardous violations open", "2 Class 1 (immediately hazardous) Buildings Department summonses not marked resolved",
              "A tenant harassment finding, case opened 2019", "2 open housing court cases",
              "4 evictions in 3 years", "Bedbugs reported in the owner's 2026 filing",
              "Rats found by city inspectors in the last 3 years"],
