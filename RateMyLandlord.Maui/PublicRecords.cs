@@ -80,6 +80,8 @@ public record PublicRecordReport(
             found.Add(Count(Violations.OpenB, "hazardous violation") + " open" + violationLot);
         if (RedFlags is not { } f)
             return found;
+        if (f.Buildings is { MostSerious: > 0 } dob)
+            found.Add(Count(dob.MostSerious, "top-class Buildings Department violation") + " still marked active" + lot);
         if (f.HarassmentFinding)
             found.Add("A tenant harassment finding" +
                       (f.HarassmentCaseOpened is { } opened ? $", case opened {opened.Year}" : "") + lot);
@@ -113,16 +115,24 @@ public record TenantRedFlags(
     bool EvictionsLoaded = true,
     bool LitigationLoaded = true,
     bool BedbugsLoaded = true,
-    DateTime? HarassmentCaseOpened = null)
+    DateTime? HarassmentCaseOpened = null,
+    BuildingsSummary? Buildings = null)
 {
     public bool HasEvictions => Evictions3Years > 0;
     public bool HasBedbugs => BedbugInfestedUnits > 0;
 
     /// <summary>A source didn't answer, so its part is unknown rather than empty.</summary>
-    public bool Incomplete => !EvictionsLoaded || !LitigationLoaded || !BedbugsLoaded || Rodents is null || Vacates is null;
+    public bool Incomplete => !EvictionsLoaded || !LitigationLoaded || !BedbugsLoaded || Rodents is null || Vacates is null || Buildings is null;
 
-    public bool AnyLoaded => EvictionsLoaded || LitigationLoaded || BedbugsLoaded || Rodents is not null || Vacates is not null;
+    public bool AnyLoaded => EvictionsLoaded || LitigationLoaded || BedbugsLoaded || Rodents is not null || Vacates is not null || Buildings is not null;
 }
+
+/// <summary>
+/// Department of Buildings summonses (construction, elevator, boiler and other safety rules) issued in the last
+/// 3 years that the city still marks active.
+/// </summary>
+/// <param name="MostSerious">Those in Class 1, which the city calls immediately hazardous.</param>
+public record BuildingsSummary(int Active, int MostSerious, DateTime? Latest);
 
 /// <summary>Health Department rat inspections of the lot in the last 3 years.</summary>
 public record RodentSummary(int Inspections, int RatFindings, DateTime? LastRatFinding);
@@ -152,7 +162,8 @@ public record LitigationRow(string? Status, string? HarassmentFinding, DateTime?
 ///   3. 311 Service Requests, HPD agency only (erm2-nwe9)
 ///   4. HPD Multiple Dwelling Registrations + Contacts (tesw-yqqr, feu5-w2e2) → owner / managing agent
 ///   5. Red flags: marshal evictions (6z8x-wfk4), HPD housing litigations (59kj-x8nc), bedbug filings (wz6d-d3jb),
-///      vacate orders (tb8q-a3ar), Health Department rat inspections (p937-wjvj)
+///      vacate orders (tb8q-a3ar), Health Department rat inspections (p937-wjvj),
+///      Department of Buildings summonses (6bgk-3dad; only counts, never the named respondent)
 /// No API keys needed. Unauthenticated Socrata requests are rate-limited; add an app token
 /// (X-App-Token header) once real traffic arrives.
 /// </summary>
@@ -679,7 +690,15 @@ public static class NycPublicRecords
             ("$select", "result, count(*) AS n, max(inspection_date) AS last"),
             ("$where", $"bbl='{bbl}' AND inspection_date>='{since}' AND inspection_type in ('Initial','Compliance')"),
             ("$group", "result")));
-        await Task.WhenAll(evictionsTask, litigationTask, bedbugTask, vacateTask, rodentTask);
+        // This dataset has no BBL column: borough, block and lot are separate, zero-padded text, and so is the date.
+        var dobSince = DateTime.Today.AddYears(-3).ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        var buildingsTask = OrNull(SoqlAsync("6bgk-3dad",
+            ("$select", "severity, count(*) AS n, max(issue_date) AS last"),
+            ("$where", $"boro='{bbl[..1]}' AND block='{bbl.Substring(1, 5)}' AND lot='{bbl[6..]}' AND " +
+                       $"ecb_violation_status='ACTIVE' AND issue_date>='{dobSince}' AND " +
+                       "(violation_type IS NULL OR violation_type!='Signs')"),
+            ("$group", "severity")));
+        await Task.WhenAll(evictionsTask, litigationTask, bedbugTask, vacateTask, rodentTask, buildingsTask);
 
         var ev = evictionsTask.Result?.FirstOrDefault() ?? default;
         var cases = (litigationTask.Result ?? []).Select(r => new LitigationRow(
@@ -701,7 +720,10 @@ public static class NycPublicRecords
             bedbugs.Infested, bedbugs.Units, bedbugs.FiledOn,
             rodents, vacates,
             evictionsTask.Result is not null, litigationTask.Result is not null, bedbugTask.Result is not null,
-            LatestHarassmentCase(cases));
+            LatestHarassmentCase(cases),
+            buildingsTask.Result is { } summonses
+                ? SummarizeBuildings(summonses.Select(r => (Str(r, "severity"), Int(r, "n"), Str(r, "last"))))
+                : null);
     }
 
     /// <summary>How long an extra record source gets before the page goes ahead without it.</summary>
@@ -730,6 +752,16 @@ public static class NycPublicRecords
             string.IsNullOrWhiteSpace(latest?.Reason) ? null : latest.Reason.Trim(),
             latest is null ? null : Dated(latest),
             list.Count(r => r.Rescinded >= today.AddYears(-3)));
+    }
+
+    public static BuildingsSummary SummarizeBuildings(IEnumerable<(string? Severity, int Count, string? Latest)> rows)
+    {
+        var list = rows.ToList();
+        var latest = list.Max(r => r.Latest);
+        return new BuildingsSummary(
+            list.Sum(r => r.Count),
+            list.Where(r => r.Severity?.Trim() == "CLASS - 1").Sum(r => r.Count),
+            DateTime.TryParseExact(latest, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : null);
     }
 
     /// <summary>"Failed for Rat Activity" (with or without other reasons) is a rat finding; other failures aren't.</summary>

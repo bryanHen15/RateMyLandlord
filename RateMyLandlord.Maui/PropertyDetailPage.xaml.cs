@@ -218,7 +218,7 @@ public partial class PropertyDetailPage : ContentPage
         stack.Add(RatingUi.Muted(newJersey switch
         {
             true => "Address and building facts from the state's tax parcel data",
-            false => "Official HPD violations, 311 complaints, evictions, lawsuits and bedbug reports",
+            false => "Official city violations, 311 complaints, vacate orders, evictions, lawsuits and pest records",
             _ => "New York City housing records and New Jersey building facts"
         }, 13));
         return stack;
@@ -373,7 +373,7 @@ public partial class PropertyDetailPage : ContentPage
 
         PublicRecordsContainer.Add(RatingUi.Muted(
             $"Matched to {report.Building.Label} (BBL {report.Building.Bbl}, BIN {report.Building.Bin}). " +
-            "Sources: NYC HPD, Health Department (rat inspections), 311, Department of Investigation " +
+            "Sources: NYC HPD, Department of Buildings, Health Department (rat inspections), 311, Department of Investigation " +
             "(marshal evictions) via NYC Open Data. " +
             "Public records show reported problems, not tenant opinions.", 11));
         PublicRecordsContainer.Add(BeforeYouSign(TenantHelp.NewYorkCity()));
@@ -499,6 +499,14 @@ public partial class PropertyDetailPage : ContentPage
             Row("⛔", $"{RatingUi.Plural(lifted.Lifted3Years, "HPD vacate order")} lifted in the last 3 years, none without a lift date.", neutral);
         else if (f.Vacates is not null)
             Row("✓", "No open HPD vacate order. Buildings Department orders aren't checked.", RatingUi.Good);
+
+        if (f.Buildings is { Active: > 0 } dob)
+            Row("🏗️", $"{RatingUi.Plural(dob.Active, "Buildings Department violation")} from the last 3 years still marked active" +
+                      (dob.MostSerious > 0 ? $", {dob.MostSerious} in the most serious class" : "") +
+                      (dob.Latest is { } issued ? $". Latest issued {issued:MMM yyyy}." : "."),
+                dob.MostSerious > 0 ? RatingUi.Poor : RatingUi.Okay);
+        else if (f.Buildings is not null)
+            Row("✓", "No active Buildings Department summonses from the last 3 years.", RatingUi.Good);
 
         if (f.HarassmentFinding)
             Row("⚖️", "Housing court records show a tenant harassment finding here" +

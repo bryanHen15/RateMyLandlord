@@ -45,6 +45,8 @@ public static class ShareText
             {
                 var flags = new List<string>();
                 if (f.Vacates is { NotLifted: > 0 }) flags.Add("HPD vacate order with no lift date");
+                if (f.Buildings is { MostSerious: > 0 } dob)
+                    flags.Add(Plural(dob.MostSerious, "top-class Buildings Department violation") + " still marked active");
                 if (f.HarassmentFinding)
                     flags.Add("tenant harassment finding" +
                               (f.HarassmentCaseOpened is { } opened ? $" (case opened {opened.Year})" : ""));

@@ -11,7 +11,8 @@ public class BuildingProblemsTests
         RecordScope.Lot, buildings, violations, [], 0, null, flags);
 
     private static TenantRedFlags Flags(RodentSummary? rodents = null, VacateSummary? vacates = null) =>
-        new(0, null, 0, 0, false, 0, null, null, rodents ?? new(0, 0, null), vacates ?? new(0, false, null, null, 0));
+        new(0, null, 0, 0, false, 0, null, null, rodents ?? new(0, 0, null), vacates ?? new(0, false, null, null, 0),
+            Buildings: new(0, 0, null));
 
     [Fact]
     public void A_quiet_building_has_no_problem_list() =>
@@ -21,14 +22,16 @@ public class BuildingProblemsTests
         Flags(new(3, 2, Today), new(1, true, "Fire Damage", Today, 0)) with
         {
             HarassmentFinding = true, HarassmentCaseOpened = new(2019, 3, 1), OpenLitigations = 2,
-            Evictions3Years = 4, BedbugInfestedUnits = 1, BedbugFiledOn = new(2026, 12, 1)
+            Evictions3Years = 4, BedbugInfestedUnits = 1, BedbugFiledOn = new(2026, 12, 1),
+            Buildings = new(5, 2, Today)
         };
 
     [Fact]
     public void Serious_records_are_listed_worst_first_with_their_years() =>
         Assert.Equal(
             ["An HPD vacate order with no lift date, from 2027", "1 immediately hazardous violation open",
-             "3 hazardous violations open", "A tenant harassment finding, case opened 2019", "2 open housing court cases",
+             "3 hazardous violations open", "2 top-class Buildings Department violations still marked active",
+             "A tenant harassment finding, case opened 2019", "2 open housing court cases",
              "4 evictions in 3 years", "Bedbugs reported in the owner's 2026 filing",
              "Rats found by city inspectors in the last 3 years"],
             Report(new(0, 3, 1, 4, []), EverythingWrong()).Problems(Today));
@@ -120,6 +123,15 @@ public class BuildingProblemsTests
     }
 
     [Fact]
+    public void Buildings_violations_are_counted_by_class()
+    {
+        var summary = NycPublicRecords.SummarizeBuildings(
+            [("CLASS - 1", 2, "20250301"), ("CLASS - 2", 3, "20261105"), ("Hazardous", 1, null)]);
+        Assert.Equal(new BuildingsSummary(6, 2, new DateTime(2026, 11, 5)), summary);
+        Assert.Equal(new BuildingsSummary(0, 0, null), NycPublicRecords.SummarizeBuildings([]));
+    }
+
+    [Fact]
     public void Only_rat_activity_counts_as_rats()
     {
         var summary = NycPublicRecords.SummarizeRodents(
@@ -142,7 +154,7 @@ public class BuildingProblemsTests
         Assert.True((Flags() with { EvictionsLoaded = false }).AnyLoaded);
         Assert.False((Flags() with
         {
-            Rodents = null, Vacates = null, EvictionsLoaded = false, LitigationLoaded = false, BedbugsLoaded = false
+            Rodents = null, Vacates = null, Buildings = null, EvictionsLoaded = false, LitigationLoaded = false, BedbugsLoaded = false
         }).AnyLoaded);
     }
 
