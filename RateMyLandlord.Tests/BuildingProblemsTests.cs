@@ -92,7 +92,7 @@ public class BuildingProblemsTests
         [
             new("CLOSED", "After Trial", new(2015, 1, 1)),
             new("CLOSED", "After Inquest", new(2021, 5, 1)),
-            new("OPEN", "No Harassment", new(2026, 1, 1))
+            new("PENDING", "No Harassment", new(2026, 1, 1))
         ]));
 
     [Fact]

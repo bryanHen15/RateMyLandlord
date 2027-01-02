@@ -23,15 +23,27 @@ public class PublicRecordsTests
         var today = new DateTime(2026, 12, 1);
         var rows = new[]
         {
-            new LitigationRow("OPEN", "No Harassment", new DateTime(2026, 5, 1)),
+            new LitigationRow("PENDING", "No Harassment", new DateTime(2026, 5, 1)),
             new LitigationRow("CLOSED", "After Trial", new DateTime(2019, 1, 1)),
             new LitigationRow("Closed", null, new DateTime(2025, 2, 1)),
-            new LitigationRow("open", "", null),
+            new LitigationRow("pending", "", null),
         };
         var (open, recent, harassment) = NycPublicRecords.SummarizeLitigations(rows, today);
         Assert.Equal(2, open);
         Assert.Equal(2, recent);
         Assert.True(harassment);
+    }
+
+    [Fact]
+    public void Only_the_citys_pending_status_counts_as_an_open_case()
+    {
+        var rows = new[]
+        {
+            new LitigationRow("PENDING", null, null),
+            new LitigationRow("APPLICATION PENDING", null, null),
+            new LitigationRow("CLOSED", null, null),
+        };
+        Assert.Equal(1, NycPublicRecords.SummarizeLitigations(rows, new DateTime(2026, 1, 1)).Open);
     }
 
     [Fact]

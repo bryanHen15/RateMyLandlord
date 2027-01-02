@@ -8,7 +8,10 @@ public record BuildingMatch(string Label, string Address, string Borough, string
 
 public record ViolationItem(string Class, DateTime? InspectionDate, string Description);
 
-public record ViolationSummary(int OpenA, int OpenB, int OpenC, int LastThreeYears, IReadOnlyList<ViolationItem> RecentOpen)
+/// <param name="LastThreeYears">Class A to C violations issued in the last 3 years.</param>
+/// <param name="OpenOrders">Open class I entries: city orders and notices, such as for an unregistered owner.</param>
+public record ViolationSummary(int OpenA, int OpenB, int OpenC, int LastThreeYears, IReadOnlyList<ViolationItem> RecentOpen,
+    int OpenOrders = 0)
 {
     public int OpenTotal => OpenA + OpenB + OpenC;
 }
@@ -568,7 +571,7 @@ public static class NycPublicRecords
             ("$group", "class"));
         var recentCountTask = SoqlAsync("wvxf-dwi5",
             ("$select", "count(*) AS n"),
-            ("$where", $"{filter} AND inspectiondate>='{since}'"));
+            ("$where", $"{filter} AND inspectiondate>='{since}' AND class in ('A','B','C')"));
         var recentOpenTask = SoqlAsync("wvxf-dwi5",
             ("$select", "class, inspectiondate, novdescription"),
             ("$where", $"{filter} AND violationstatus='Open'"),
@@ -585,7 +588,7 @@ public static class NycPublicRecords
             CleanViolationText(Str(r, "novdescription") ?? ""))).ToList();
 
         return new ViolationSummary(OpenOf("A"), OpenOf("B"), OpenOf("C"),
-            recentCountTask.Result.Sum(r => Int(r, "n")), recent);
+            recentCountTask.Result.Sum(r => Int(r, "n")), recent, OpenOf("I"));
     }
 
     /// <summary>"§ 27-2005 ADM CODE: REPAIR THE BROKEN..." → "Repair the broken..."</summary>
@@ -682,10 +685,12 @@ public static class NycPublicRecords
         var evictionsTask = OrNull(SoqlAsync("6z8x-wfk4",
             ("$select", "count(*) AS n, max(executed_date) AS last"),
             ("$where", $"bbl='{bbl}' AND executed_date>='{since}' AND " +
-                       "(residential_commercial_ind IS NULL OR upper(residential_commercial_ind)!='COMMERCIAL')")));
+                       // Marshals write "Commercial" or just "C".
+                       "(residential_commercial_ind IS NULL OR upper(residential_commercial_ind) NOT IN ('COMMERCIAL','C'))")));
         var litigationTask = OrNull(SoqlAsync("59kj-x8nc",
             ("$select", "casestatus, findingofharassment, caseopendate"),
-            ("$where", $"bbl='{bbl}'"),
+            // CONH rows are owners applying for a "no harassment" certificate, not cases in court.
+            ("$where", $"bbl='{bbl}' AND (casetype IS NULL OR casetype!='CONH')"),
             ("$order", "caseopendate DESC"),
             ("$limit", "500")));
         var bedbugTask = OrNull(SoqlAsync("wz6d-d3jb",
@@ -800,7 +805,8 @@ public static class NycPublicRecords
         var list = rows.ToList();
         var cutoff = today.AddYears(-3);
         return (
-            list.Count(r => string.Equals(r.Status?.Trim(), "OPEN", StringComparison.OrdinalIgnoreCase)),
+            // The city marks an unfinished case "PENDING".
+            list.Count(r => string.Equals(r.Status?.Trim(), "PENDING", StringComparison.OrdinalIgnoreCase)),
             list.Count(r => r.Opened >= cutoff),
             // HPD records "No Harassment" or how the harassment finding was reached ("After Trial", "After Inquest").
             list.Any(FoundHarassment));

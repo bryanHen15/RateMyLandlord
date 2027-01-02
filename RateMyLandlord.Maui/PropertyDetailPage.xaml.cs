@@ -289,6 +289,10 @@ public partial class PropertyDetailPage : ContentPage
                 : v.OpenTotal == 0 && v.LastThreeYears == 0
                     ? $"✓ {where}No HPD violations recorded in the last 3 years."
                     : $"{where}{v.LastThreeYears} HPD violation{(v.LastThreeYears == 1 ? "" : "s")} issued in the last 3 years, {v.OpenTotal} still open.", 13));
+        if (v.OpenOrders > 0)
+            PublicRecordsContainer.Add(RatingUi.Muted(
+                $"{where}{v.OpenOrders} HPD {(v.OpenOrders == 1 ? "order or notice is" : "orders or notices are")} also open, " +
+                "such as for a missing registration or a vacated apartment.", 13));
         if (buildingOnly)
             PublicRecordsContainer.Add(RatingUi.Muted("311 doesn't record individual buildings, so complaints still cover the whole lot.", 12));
 
@@ -335,6 +339,7 @@ public partial class PropertyDetailPage : ContentPage
                 {
                     "C" => (RatingUi.Poor, "Class C · immediately hazardous"),
                     "B" => (RatingUi.Okay, "Class B · hazardous"),
+                    "I" => (RatingUi.MutedText, "Class I · city order or notice"),
                     _ => (RatingUi.MutedText, "Class A · non-hazardous")
                 };
                 var row = new VerticalStackLayout { Spacing = 2 };
