@@ -136,6 +136,13 @@ public class PublicRecordsTests
     [InlineData("§ 9, 170, 171 M.D.LAW-FILE PLANS", "File plans")]
     [InlineData("§27-2033.3(B) CORRECT THE EXAMPLE", "Correct the example")]
     [InlineData("§ 213, SUBD. 5 M/D LAW DISCONTINUE USE", "Discontinue use")]
+    [InlineData("§ 27-2005 ADMIN. CODE: REPAIR THE EXAMPLE", "Repair the example")]
+    [InlineData("SECTION 27-2005 ADM CODE REPAIR THE EXAMPLE", "Repair the example")]
+    [InlineData("§ 300 M/D LAW & 309 M/D LAW FILE PLANS", "File plans")]
+    [InlineData("SECTIONAL LADDER IS BROKEN", "Sectional ladder is broken")]
+    [InlineData("(B) 27-2142(A) HMC: THE EXAMPLE", "The example")]
+    [InlineData("(A) § HMC:FILE THE EXAMPLE", "File the example")]
+    [InlineData("(2) WINDOW GUARDS MISSING", "(2) window guards missing")]
     [InlineData("§ 27-2045(B)(1)(A) HMC, § 12-01, § 12-03 RCNY REPAIR, REPLACE THE EXAMPLE", "Repair, replace the example")]
     public void Violation_text_loses_a_leading_comma_and_section_numbers(string raw, string shown) =>
         Assert.Equal(shown, NycPublicRecords.CleanViolationText(raw));

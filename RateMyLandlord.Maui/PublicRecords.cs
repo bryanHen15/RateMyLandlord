@@ -638,10 +638,15 @@ public static class NycPublicRecords
 
     private const string Section = @"\d+(?:[-.]\d+)*(?:\s*\([0-9A-Z]{1,3}\))*";
 
+    private const string Law = @"(?:(?:(?:ADM(?:IN)?\.?\s*CODE|HMC|MDL|RCNY|MULTIPLE DWELLING LAW)\b)|M[./]?\s?D\.?\s?LAW)";
+
     /// <summary>Section numbers, the law's name however it's abbreviated, and "and department rules" at the start.</summary>
     private static readonly Regex LeadingCitation = new(
-        $@"^§+\s*{Section}(?:\s*(?:,|&|AND\b)\s*§?\s*{Section}|\s*;\s*\([0-9A-Z]{{1,3}}\))*(?:\s*,?\s*SUBD\.?\s*\d+)?" +
-        @"(?:\s*,?\s*(?:(?:ADM\.?\s*CODE|HMC|MDL|RCNY|MULTIPLE DWELLING LAW)\b|M[./]?\s?D\.?\s?LAW))?" +
+        // "§ 27-…", "SECTION 27-…", "§ HMC", or a bare "27-2142(A) HMC"; any of them after a list letter "(B)".
+        $@"^(?:\([A-Z]\)\s*)?(?:§+|SECTIONS?(?=\s*\d)|(?=\d\d-\d{{3,4}}\S*\s*{Law}))" +
+        $@"(?:\s*{Section}(?:\s*(?:,|&|AND\b)\s*§?\s*{Section}|\s*;\s*\([0-9A-Z]{{1,3}}\))*)?" +
+        @"(?:\s*,?\s*SUBD\.?\s*\d+)?" +
+        $@"(?:\s*,?\s*{Law}(?:\s*(?:,|&|AND\b)\s*§?\s*{Section}\s*,?\s*{Law})*)?" +
         @"(?:\s*(?:AND|&)\s*DEP(?:ARTMEN)?T\.?\s*RULES\s*(?:AND|&)\s*REG(?:ULATION)?S?\b)?" +
         @"[\s.,:;\-]*",
         RegexOptions.IgnoreCase);
