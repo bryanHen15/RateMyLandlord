@@ -38,10 +38,12 @@ public static class ShareText
             if (report.RedFlags is { } f)
             {
                 var flags = new List<string>();
+                if (f.Vacates is { InEffect: > 0 }) flags.Add("city vacate order in effect");
                 if (f.HarassmentFinding) flags.Add("tenant harassment finding");
                 if (f.OpenLitigations > 0) flags.Add(Plural(f.OpenLitigations, "open housing court case"));
                 if (f.HasEvictions) flags.Add($"{Plural(f.Evictions3Years, "eviction")} in 3 years");
                 if (f.HasBedbugs) flags.Add("bedbugs reported");
+                if (f.Rodents is { RatFindings: > 0 }) flags.Add("rats found by city inspectors");
                 if (flags.Count > 0)
                     sb.AppendLine("⚠️ " + string.Join(", ", flags) + ".");
             }

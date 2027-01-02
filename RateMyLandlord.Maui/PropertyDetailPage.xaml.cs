@@ -240,6 +240,9 @@ public partial class PropertyDetailPage : ContentPage
         PublicRecordsContainer.Children.Clear();
         PublicRecordsContainer.Add(PublicRecordsHeader(newJersey: false));
 
+        if (report.Problems() is { Count: > 0 } problems)
+            PublicRecordsContainer.Add(ProblemsSummary(problems));
+
         if (report.BuildingsOnLot > 1)
             PublicRecordsContainer.Add(ScopeToggle(report));
 
@@ -263,7 +266,16 @@ public partial class PropertyDetailPage : ContentPage
             PublicRecordsContainer.Add(RatingUi.Muted("311 doesn't record individual buildings, so complaints still cover the whole lot.", 12));
 
         if (report.RedFlags is { } flags)
+        {
             PublicRecordsContainer.Add(RedFlagsSection(flags, report.BuildingsOnLot > 1));
+            if (flags.Incomplete)
+            {
+                PublicRecordsContainer.Add(RatingUi.Muted("Some city records didn't load, so this list is incomplete.", 13));
+                var retry = new Button { Text = "Try again", Style = RatingUi.Style("SecondaryButton"), HorizontalOptions = LayoutOptions.Start };
+                retry.Clicked += async (_, _) => await LoadPublicRecordsAsync();
+                PublicRecordsContainer.Add(retry);
+            }
+        }
 
         // Top 311 complaint types
         if (report.Complaints311.Count > 0)
@@ -335,7 +347,8 @@ public partial class PropertyDetailPage : ContentPage
 
         PublicRecordsContainer.Add(RatingUi.Muted(
             $"Matched to {report.Building.Label} (BBL {report.Building.Bbl}, BIN {report.Building.Bin}). " +
-            "Sources: NYC HPD, 311, Department of Investigation (marshal evictions) via NYC Open Data. " +
+            "Sources: NYC HPD, Health Department (rat inspections), 311, Department of Investigation " +
+            "(marshal evictions) via NYC Open Data. " +
             "Public records show reported problems, not tenant opinions.", 11));
     }
 
@@ -395,11 +408,23 @@ public partial class PropertyDetailPage : ContentPage
             $"Matched to {report.Building.MatchedTo}{lot}. Source: NJ Office of Information Technology, Office of GIS.", 11));
     }
 
-    /// <summary>Evictions, HPD lawsuits, harassment findings and bedbugs: what renters ask about before signing.</summary>
+    /// <summary>The serious items from the records below, listed first so nobody has to hunt for them.</summary>
+    private static View ProblemsSummary(IReadOnlyList<string> problems)
+    {
+        var stack = new VerticalStackLayout { Spacing = 4 };
+        var heading = new Label { Text = "⚠️  Problems on record", FontSize = 15, FontFamily = "OpenSansSemibold", TextColor = RatingUi.Poor };
+        SemanticProperties.SetHeadingLevel(heading, SemanticHeadingLevel.Level3);
+        stack.Add(heading);
+        foreach (var problem in problems)
+            stack.Add(new Label { Text = $"•  {problem}", FontSize = 14 });
+        return RatingUi.Card(stack, new Thickness(14, 10));
+    }
+
+    /// <summary>Vacate orders, lawsuits, evictions, bedbugs and rats: what renters ask about before signing.</summary>
     private static View RedFlagsSection(TenantRedFlags f, bool lotWide)
     {
         var stack = new VerticalStackLayout { Spacing = 6 };
-        stack.Add(new Label { Text = "Court, eviction and bedbug records", FontSize = 13, FontFamily = "OpenSansSemibold" });
+        stack.Add(new Label { Text = "Court, safety and pest records", FontSize = 13, FontFamily = "OpenSansSemibold" });
 
         void Row(string emoji, string text, Color color)
         {
@@ -411,6 +436,15 @@ public partial class PropertyDetailPage : ContentPage
 
         var neutral = RatingUi.MutedText;
 
+        if (f.Vacates is { InEffect: > 0 } order)
+            Row("⛔", "A city order to leave is in effect for " + (order.EntireBuilding ? "an entire building here" : "part of a building here") +
+                      (order.Reason is { } reason ? $" ({reason.ToLowerInvariant()})" : "") +
+                      (order.Since is { } since ? $", since {since:MMM yyyy}." : "."), RatingUi.Poor);
+        else if (f.Vacates is { Lifted3Years: > 0 } lifted)
+            Row("⛔", $"{RatingUi.Plural(lifted.Lifted3Years, "city vacate order")} lifted in the last 3 years, none in effect now.", neutral);
+        else if (f.Vacates is not null)
+            Row("✓", "No city vacate order in effect.", RatingUi.Good);
+
         if (f.HarassmentFinding)
             Row("⚖️", "HPD has won a tenant harassment finding against this building's owner in housing court.", RatingUi.Poor);
 
@@ -419,14 +453,14 @@ public partial class PropertyDetailPage : ContentPage
                       $"({f.Litigations3Years} opened in the last 3 years).", RatingUi.Okay);
         else if (f.Litigations3Years > 0)
             Row("⚖️", $"{RatingUi.Plural(f.Litigations3Years, "HPD housing court case")} in the last 3 years, none open now.", neutral);
-        else
+        else if (f.LitigationLoaded)
             Row("✓", "No HPD housing court cases in the last 3 years.", RatingUi.Good);
 
         if (f.HasEvictions)
             Row("🚪", $"{RatingUi.Plural(f.Evictions3Years, "residential eviction")} carried out by city marshals in the last 3 years" +
                       (f.LastEviction is { } last ? $", most recently {last:MMM yyyy}." : "."),
                 f.Evictions3Years >= 3 ? RatingUi.Poor : RatingUi.Okay);
-        else
+        else if (f.EvictionsLoaded)
             Row("✓", "No marshal evictions in the last 3 years.", RatingUi.Good);
 
         if (f.BedbugFiledOn is { } filed)
@@ -439,6 +473,12 @@ public partial class PropertyDetailPage : ContentPage
             else
                 Row("✓", $"No bedbug infestations in the owner's latest annual filing ({when}).", RatingUi.Good);
         }
+
+        if (f.Rodents is { RatFindings: > 0 } rats)
+            Row("🐀", $"City inspectors found rat activity here in {RatingUi.Plural(rats.RatFindings, "inspection")} in the last 3 years" +
+                      (rats.LastRatFinding is { } seen ? $", most recently {seen:MMM yyyy}." : "."), RatingUi.Okay);
+        else if (f.Rodents is { Inspections: > 0 })
+            Row("✓", "No rat activity found in city inspections in the last 3 years.", RatingUi.Good);
 
         if (lotWide)
             stack.Add(RatingUi.Muted("These records cover the whole tax lot.", 12));
