@@ -207,9 +207,8 @@ public partial class LandlordPage : ContentPage
                 ShowPortfolioLoading("Searching NYC landlord registrations…");
                 _suggestions = await LandlordRecords.FindRegisteredNamesAsync(_name);
 
-                // Auto-include registered names that are the same as this landlord's name (ignoring case/punctuation).
-                var key = LandlordRecords.NormalizeName(_name);
-                foreach (var s in _suggestions.Where(s => LandlordRecords.NormalizeName(s.Name) == key))
+                // Auto-include registered names that are the same as this landlord's name, however they're punctuated.
+                foreach (var s in _suggestions.Where(s => LandlordRecords.SameCompany(s.Name, _name)))
                     _selectedNames.Add(s.Name);
             }
 
@@ -269,7 +268,7 @@ public partial class LandlordPage : ContentPage
             StatTile($"{p.OpenB:N0}", "Open: hazardous", p.OpenB > 0 ? RatingUi.Okay : RatingUi.Good),
             StatTile(p.HazardousPerBuilding.ToString("0.0"), "Hazardous per building (avg)",
                 p.HazardousPerBuilding >= 5 ? RatingUi.Poor : p.HazardousPerBuilding >= 1 ? RatingUi.Okay : RatingUi.Good)
-        ]));
+        ], minTileWidth: 130));
 
         PortfolioContainer.Add(HealthBar(p));
 

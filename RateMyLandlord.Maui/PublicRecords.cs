@@ -625,13 +625,20 @@ public static class NycPublicRecords
     /// <summary>"§ 27-2005 ADM CODE: REPAIR THE BROKEN..." → "Repair the broken..."</summary>
     public static string CleanViolationText(string text)
     {
-        var t = text.Trim().TrimStart(',', ' ');
-        var colon = t.IndexOf(':');
-        if (t.StartsWith('§') && colon is > 0 and < 160)
-            t = t[(colon + 1)..];
-        else
-            t = Regex.Replace(t, @"^§[\d\s,.\-§()A-Z]*?(ADM CODE|HMC|MDL|RCNY)\s*", "");
-        t = Regex.Replace(t.Trim(), @"\s+", " ").ToLowerInvariant();
+        var t = text.Trim();
+        // Some entries cite several sections one after another ("§ 27-2045 HMC, § 12-01 RCNY …"): take off each.
+        for (var before = ""; t != before;)
+        {
+            before = t;
+            t = t.TrimStart(',', ';', ' ');
+            var colon = t.IndexOf(':');
+            if (t.StartsWith('§') && colon is > 0 and < 160)
+                t = t[(colon + 1)..];
+            else
+                t = Regex.Replace(t, @"^§[\d\s,.\-§()A-Z]*?(ADM CODE|HMC|MDL|RCNY)\s*", "");
+            t = t.Trim();
+        }
+        t = Regex.Replace(t, @"\s+", " ").ToLowerInvariant();
         return t.Length == 0 ? text : char.ToUpperInvariant(t[0]) + t[1..];
     }
 

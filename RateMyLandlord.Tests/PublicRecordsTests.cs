@@ -131,8 +131,18 @@ public class PublicRecordsTests
 
     [Theory]
     [InlineData(", § 12-01, § 12-03 RCNY REPAIR THE EXAMPLE", "Repair the example")]
+    [InlineData("§ 27-2045(B)(1)(A) HMC, § 12-01, § 12-03 RCNY REPAIR, REPLACE THE EXAMPLE", "Repair, replace the example")]
     public void Violation_text_loses_a_leading_comma_and_section_numbers(string raw, string shown) =>
         Assert.Equal(shown, NycPublicRecords.CleanViolationText(raw));
+
+    [Theory]
+    [InlineData("MAXWELL-KATES INC.", "Maxwell Kates", true)]
+    [InlineData("MAXWELL KATES INC", "Maxwell - Kates", true)]
+    [InlineData("R.E.M. RESIDENTIAL", "REM RESIDENTIAL", true)]
+    [InlineData("ACME INC", "ACME", false)]                          // too short to drop the "Inc"
+    [InlineData("EXAMPLE HOLDINGS LLC", "EXAMPLE HOLDINGS CORP", false)]
+    public void One_company_written_two_ways_is_recognised(string first, string second, bool same) =>
+        Assert.Equal(same, LandlordRecords.SameCompany(first, second));
 
     private static List<JsonElement> Contacts(string json) => [.. JsonDocument.Parse(json).RootElement.EnumerateArray()];
 

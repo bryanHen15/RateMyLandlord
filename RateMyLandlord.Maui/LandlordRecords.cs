@@ -93,6 +93,18 @@ public static class LandlordRecords
         });
     }
 
+    /// <summary>
+    /// Whether two registered names are one company written differently: the same once punctuation and spaces are
+    /// ignored. For longer names a closing "Inc" doesn't matter either.
+    /// </summary>
+    public static bool SameCompany(string first, string second)
+    {
+        static string Letters(string name) => NormalizeName(name).Replace(" ", "");
+        static string Core(string letters) =>
+            Regex.Replace(letters, "(INCORPORATED|INC)$", "") is { Length: >= 8 } core ? core : letters;
+        return Core(Letters(first)) == Core(Letters(second));
+    }
+
     /// <summary>Whether a registered name begins with these letters once punctuation and spaces are ignored.</summary>
     public static bool MatchesPrefix(string registered, string letters) =>
         !NycPublicRecords.IsFillerName(registered) &&

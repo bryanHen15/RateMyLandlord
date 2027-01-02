@@ -298,7 +298,7 @@ public partial class PropertyDetailPage : ContentPage
                 ? "HPD violations didn't load. This doesn't mean there are none."
                 : v.OpenTotal == 0 && v.LastThreeYears == 0
                     ? $"✓ {where}No HPD violations recorded in the last 3 years."
-                    : $"{where}{v.LastThreeYears} HPD violation{(v.LastThreeYears == 1 ? "" : "s")} issued in the last 3 years, {v.OpenTotal} still open.", 13));
+                    : $"{where}{v.LastThreeYears:N0} HPD violation{(v.LastThreeYears == 1 ? "" : "s")} issued in the last 3 years, {v.OpenTotal:N0} still open.", 13));
         if (v.OpenOrders > 0)
             PublicRecordsContainer.Add(RatingUi.Muted(
                 $"{where}{v.OpenOrders} HPD {(v.OpenOrders == 1 ? "order or notice is" : "orders or notices are")} also open, " +
@@ -571,9 +571,9 @@ public partial class PropertyDetailPage : ContentPage
         {
             var when = filed.ToString("MMM yyyy");
             if (f.HasBedbugs)
-                Row("🐛", $"Bedbugs: the owner reported {f.BedbugInfestedUnits} infested " +
+                Row("🐛", $"Bedbugs: the owner reported {f.BedbugInfestedUnits:N0} infested " +
                           $"unit{(f.BedbugInfestedUnits == 1 ? "" : "s")}" +
-                          (f.BedbugTotalUnits is { } units ? $" of {units}" : "") + $" in the annual filing ({when}).", RatingUi.Okay);
+                          (f.BedbugTotalUnits is { } units ? $" of {units:N0}" : "") + $" in the annual filing ({when}).", RatingUi.Okay);
             else
                 Row("✓", $"No bedbug infestations in the owner's latest annual filing ({when}).", RatingUi.Good);
         }
