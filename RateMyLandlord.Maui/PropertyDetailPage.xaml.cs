@@ -350,6 +350,7 @@ public partial class PropertyDetailPage : ContentPage
             "Sources: NYC HPD, Health Department (rat inspections), 311, Department of Investigation " +
             "(marshal evictions) via NYC Open Data. " +
             "Public records show reported problems, not tenant opinions.", 11));
+        PublicRecordsContainer.Add(BeforeYouSign(TenantHelp.NewYorkCity()));
     }
 
     /// <summary>NJ building facts, and a plain statement of what the state doesn't publish so a short card isn't read as a clean record.</summary>
@@ -396,16 +397,43 @@ public partial class PropertyDetailPage : ContentPage
             HorizontalOptions = LayoutOptions.Start
         };
         SemanticProperties.SetHint(inspections, "Opens New Jersey's website in your browser");
-        inspections.Clicked += async (_, _) =>
-        {
-            try { await Browser.Default.OpenAsync(NjPublicRecords.InspectionSearchUrl, BrowserLaunchMode.SystemPreferred); }
-            catch (Exception) { await DisplayAlertAsync("Couldn't open your browser", NjPublicRecords.InspectionSearchUrl, "OK"); }
-        };
+        inspections.Clicked += async (_, _) => await OpenWebPageAsync(NjPublicRecords.InspectionSearchUrl);
         PublicRecordsContainer.Add(inspections);
 
         var lot = report.Facts is { } f ? $" (block {f.Block}, lot {f.Lot})" : "";
         PublicRecordsContainer.Add(RatingUi.Muted(
             $"Matched to {report.Building.MatchedTo}{lot}. Source: NJ Office of Information Technology, Office of GIS.", 11));
+        PublicRecordsContainer.Add(BeforeYouSign(TenantHelp.NewJersey(report.Facts?.YearBuilt)));
+    }
+
+    /// <summary>What to ask for before signing, each with its official page.</summary>
+    private View BeforeYouSign(IReadOnlyList<HelpItem> items)
+    {
+        var stack = new VerticalStackLayout { Spacing = 10 };
+        var heading = new Label { Text = "Before you sign", FontSize = 15, FontFamily = "OpenSansSemibold" };
+        SemanticProperties.SetHeadingLevel(heading, SemanticHeadingLevel.Level3);
+        stack.Add(heading);
+        foreach (var item in items)
+        {
+            var row = new Grid { ColumnDefinitions = [new(GridLength.Auto), new(GridLength.Star)], ColumnSpacing = 10 };
+            row.Add(new Label { Text = item.Icon, FontSize = 15 }, 0);
+            var text = new VerticalStackLayout { Spacing = 2 };
+            text.Add(new Label { Text = item.Text, FontSize = 14 });
+            var link = new Button { Text = $"{item.LinkLabel}  ↗", Style = RatingUi.Style("Chip"), HorizontalOptions = LayoutOptions.Start };
+            SemanticProperties.SetHint(link, "Opens an official website in your browser");
+            link.Clicked += async (_, _) => await OpenWebPageAsync(item.Url);
+            text.Add(link);
+            row.Add(text, 1);
+            stack.Add(row);
+        }
+        stack.Add(RatingUi.Muted(TenantHelp.Disclaimer, 11));
+        return RatingUi.Card(stack, new Thickness(14, 12));
+    }
+
+    private async Task OpenWebPageAsync(string url)
+    {
+        try { await Browser.Default.OpenAsync(url, BrowserLaunchMode.SystemPreferred); }
+        catch (Exception) { await DisplayAlertAsync("Couldn't open your browser", url, "OK"); }
     }
 
     /// <summary>The serious items from the records below, listed first so nobody has to hunt for them.</summary>
