@@ -132,6 +132,14 @@ public class BuildingProblemsTests
     }
 
     [Fact]
+    public void Complaint_kinds_written_two_ways_are_counted_once()
+    {
+        var merged = NycPublicRecords.MergeComplaints(
+            [("PLUMBING", 5), ("HEAT/HOT WATER", 4), ("Heat/Hot Water", 3), (null, 1)]);
+        Assert.Equal([new("Heat/hot water", 7), new("Plumbing", 5), new ComplaintCount("Other", 1)], merged);
+    }
+
+    [Fact]
     public void Only_rat_activity_counts_as_rats()
     {
         var summary = NycPublicRecords.SummarizeRodents(

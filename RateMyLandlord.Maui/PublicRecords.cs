@@ -613,9 +613,20 @@ public static class NycPublicRecords
             ("$order", "n DESC"),
             ("$limit", "50"));
 
-        var all = rows.Select(r => new ComplaintCount(ToSentence(Str(r, "complaint_type") ?? "Other"), Int(r, "n"))).ToList();
+        var all = MergeComplaints(rows.Select(r => (Str(r, "complaint_type"), Int(r, "n"))));
         return (all.Take(5).ToList(), all.Sum(c => c.Count));
     }
+
+    /// <summary>
+    /// One entry per kind of complaint, most common first. The city writes the same kind both as
+    /// "HEAT/HOT WATER" and "Heat/Hot Water", which the query counts separately.
+    /// </summary>
+    public static IReadOnlyList<ComplaintCount> MergeComplaints(IEnumerable<(string? Type, int Count)> rows) =>
+        rows.GroupBy(r => ToSentence(r.Type ?? "Other"))
+            .Select(g => new ComplaintCount(g.Key, g.Sum(r => r.Count)))
+            .OrderByDescending(c => c.Count)
+            .ThenBy(c => c.Type, StringComparer.Ordinal)
+            .ToList();
 
     // ---------- 4. Registration (owner / managing agent) ----------
 
